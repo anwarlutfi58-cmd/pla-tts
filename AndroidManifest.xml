@@ -1,0 +1,20 @@
+<application
+    android:label="PLA TTS"
+    ...>
+    <service
+        android:name=".TtsEngineService"
+        android:exported="true"
+        android:label="PLA TTS">
+        <intent-filter>
+            <action android:name="android.intent.action.TTS_SERVICE" />
+        </intent-filter>
+        <meta-data
+            android:name="android.speech.tts.engine.META_DATA"
+            android:resource="@xml/tts_engine" />
+    </service>
+
+    <activity
+        android:name=".SettingsActivity"
+        android:exported="true"
+        android:label="Pengaturan PLA TTS" />
+</application>
