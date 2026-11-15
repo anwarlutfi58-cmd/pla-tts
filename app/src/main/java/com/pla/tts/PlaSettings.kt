@@ -1,4 +1,4 @@
-package com.platts
+package com.pla.tts
 
 import android.content.Context
 import android.content.SharedPreferences
@@ -24,7 +24,7 @@ class PlaSettings(ctx: Context) {
         set(v) = prefs.edit().putBoolean("read_emoji", v).apply()
 
     var readPunctuation: Boolean
-        get() = prefs.getBoolean("read_punct", false)  // default: jeda saja
+        get() = prefs.getBoolean("read_punct", false)
         set(v) = prefs.edit().putBoolean("read_punct", v).apply()
 
     var style: String
