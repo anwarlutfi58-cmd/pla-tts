@@ -5,6 +5,8 @@ import android.speech.tts.SynthesisCallback
 import android.speech.tts.SynthesisRequest
 import android.speech.tts.TextToSpeech
 import android.speech.tts.TextToSpeechService
+import java.nio.ByteBuffer
+import java.nio.ByteOrder
 
 class TtsEngineService : TextToSpeechService() {
 
@@ -41,17 +43,21 @@ class TtsEngineService : TextToSpeechService() {
             val sampleRate = 22050
             callback.start(sampleRate, AudioFormat.ENCODING_PCM_16BIT, 1)
 
-            val pcm = pipeline.synthesize(request.text ?: "")
+            // 1. Dapatkan data audio dalam bentuk ShortArray
+            val pcmShort = pipeline.synthesize(request.text ?: "")
+            
+            // 2. Konversi ke ByteArray (wajib untuk Android TTS)
+            val pcmBytes = shortArrayToByteArray(pcmShort)
 
-            val chunk = sampleRate * 200 / 1000
+            val chunk = sampleRate * 200 / 1000 * 2 // 200ms * 2 byte per sample
             var offset = 0
-            while (offset < pcm.size) {
+            while (offset < pcmBytes.size) {
                 if (stopFlag) { 
                     callback.error()
                     return 
                 }
-                val n = minOf(chunk, pcm.size - offset)
-                callback.audioAvailable(pcm, offset, n)
+                val n = minOf(chunk, pcmBytes.size - offset)
+                callback.audioAvailable(pcmBytes, offset, n)
                 offset += n
             }
 
@@ -59,5 +65,15 @@ class TtsEngineService : TextToSpeechService() {
         } catch (t: Throwable) {
             callback.error()
         }
+    }
+
+    // Fungsi bantuan untuk mengubah ShortArray ke ByteArray (Little Endian)
+    private fun shortArrayToByteArray(shorts: ShortArray): ByteArray {
+        val bytes = ByteArray(shorts.size * 2)
+        val buffer = ByteBuffer.wrap(bytes).order(ByteOrder.LITTLE_ENDIAN)
+        for (s in shorts) {
+            buffer.putShort(s)
+        }
+        return bytes
     }
 }
