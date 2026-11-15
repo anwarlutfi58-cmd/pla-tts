@@ -10,21 +10,21 @@ import java.nio.ByteOrder
 
 class TtsEngineService : TextToSpeechService() {
 
-    private lateinit var pipeline: SpeakerPipeline
+    // private lateinit var pipeline: SpeakerPipeline // DIMATIKAN SEMENTARA
     @Volatile private var stopFlag = false
 
     override fun onCreate() {
         super.onCreate()
-        pipeline = SpeakerPipeline(this)
+        // pipeline = SpeakerPipeline(this) // DIMATIKAN SEMENTARA
     }
 
     override fun onIsLanguageAvailable(l: String?, c: String?, v: String?): Int {
         val lang = l?.lowercase() ?: return TextToSpeech.LANG_NOT_SUPPORTED
-        return if (lang == "id" || lang == "ind") TextToSpeech.LANG_AVAILABLE
+        return if (lang == "id" || lang == "ind" || lang == "en" || lang == "eng") TextToSpeech.LANG_AVAILABLE
         else TextToSpeech.LANG_NOT_SUPPORTED
     }
 
-    override fun onGetLanguage(): Array<String> = arrayOf("ind", "IDN", "")
+    override fun onGetLanguage(): Array<String> = arrayOf("eng", "USA", "")
 
     override fun onLoadLanguage(l: String?, c: String?, v: String?): Int = onIsLanguageAvailable(l, c, v)
 
@@ -34,10 +34,14 @@ class TtsEngineService : TextToSpeechService() {
         if (request == null || callback == null) return
         stopFlag = false
         try {
-            val sampleRate = 16000
+            val sampleRate = 22050
             callback.start(sampleRate, AudioFormat.ENCODING_PCM_16BIT, 1)
-            val pcmShort = pipeline.synthesize(request.text ?: "")
+            
+            // BUNYI DUMMY SEMENTARA (Hanya untuk tes apakah Android mendeteksi aplikasi ini)
+            val textLength = (request.text?.length ?: 1) * 1000
+            val pcmShort = ShortArray(textLength) { 1000 } // Bunyi desis kecil
             val pcmBytes = shortArrayToByteArray(pcmShort)
+            
             val chunk = sampleRate * 200 / 1000 * 2
             var offset = 0
             while (offset < pcmBytes.size) {
