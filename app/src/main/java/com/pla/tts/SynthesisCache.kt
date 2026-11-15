@@ -1,6 +1,5 @@
-package com.platts
+package com.pla.tts
 
-/** Cache hasil sintesis untuk teks berulang (TikTok banyak "Suka", "Komentar", dll). */
 class SynthesisCache(maxEntries: Int = 96) {
 
     private val map = object : LinkedHashMap<String, ShortArray>(maxEntries, 0.75f, true) {
@@ -11,7 +10,7 @@ class SynthesisCache(maxEntries: Int = 96) {
     @Synchronized fun get(key: String): ShortArray? = map[key]
 
     @Synchronized fun put(key: String, pcm: ShortArray) {
-        if (pcm.size < 22050 * 3) map[key] = pcm   // cache hanya yang < ~3 detik
+        if (pcm.size < 22050 * 3) map[key] = pcm
     }
 
     @Synchronized fun clear() = map.clear()
