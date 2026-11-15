@@ -13,7 +13,6 @@ import androidx.lifecycle.lifecycleScope
 import com.google.android.material.button.MaterialButton
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
-import java.text.DecimalFormat
 
 class MainActivity : AppCompatActivity() {
 
@@ -52,6 +51,12 @@ class MainActivity : AppCompatActivity() {
         btnDownloadCustom = findViewById(R.id.btnDownloadCustom)
         customUrl = findViewById(R.id.customUrl)
 
+        // PASTIKAN TOMBOL PENGATURAN SELALU MUNCUL
+        btnOpenSettings.visibility = View.VISIBLE
+        btnOpenSettings.setOnClickListener {
+            startActivity(Intent(this, SettingsActivity::class.java))
+        }
+
         btnDownload.setOnClickListener { startDownload(candidates = VoiceConfig.MODEL_URL_CANDIDATES) }
         btnRedownload.setOnClickListener {
             AlertDialog.Builder(this)
@@ -65,9 +70,6 @@ class MainActivity : AppCompatActivity() {
                 .show()
         }
         btnCancel.setOnClickListener { downloader.cancel() }
-        btnOpenSettings.setOnClickListener {
-            startActivity(Intent(this, SettingsActivity::class.java))
-        }
         btnDelete.setOnClickListener {
             AlertDialog.Builder(this)
                 .setMessage(R.string.main_delete_confirm)
@@ -93,7 +95,6 @@ class MainActivity : AppCompatActivity() {
             statusText.text = getString(R.string.main_status_ready)
             btnDownload.visibility = View.GONE
             btnRedownload.visibility = View.VISIBLE
-            btnOpenSettings.visibility = View.VISIBLE
             btnDelete.visibility = View.VISIBLE
             val sizeMb = mm.totalModelSizeBytes() / (1024.0 * 1024.0)
             statusText.append("\n" + getString(R.string.main_model_size, "%.1f MB".format(sizeMb)))
@@ -101,7 +102,6 @@ class MainActivity : AppCompatActivity() {
             statusText.text = getString(R.string.main_status_missing)
             btnDownload.visibility = View.VISIBLE
             btnRedownload.visibility = View.GONE
-            btnOpenSettings.visibility = View.GONE
             btnDelete.visibility = View.GONE
         }
     }
