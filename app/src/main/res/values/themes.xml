@@ -1,6 +1,8 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <color name="pla_primary">#1565C0</color>
-    <color name="pla_primary_dark">#0D47A1</color>
-    <color name="pla_accent">#FFC107</color>
+    <style name="Theme.PlaTts" parent="Theme.AppCompat.DayNight">
+        <item name="colorPrimary">@color/pla_primary</item>
+        <item name="colorPrimaryDark">@color/pla_primary_dark</item>
+        <item name="colorAccent">@color/pla_accent</item>
+    </style>
 </resources>
