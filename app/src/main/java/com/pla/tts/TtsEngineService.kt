@@ -5,35 +5,32 @@ import android.speech.tts.SynthesisCallback
 import android.speech.tts.SynthesisRequest
 import android.speech.tts.TextToSpeech
 import android.speech.tts.TextToSpeechService
+import android.util.Log
 import java.nio.ByteBuffer
 import java.nio.ByteOrder
 
 class TtsEngineService : TextToSpeechService() {
 
-    private var pipeline: SpeakerPipeline? = null
+    private lateinit var pipeline: SpeakerPipeline
     @Volatile private var stopFlag = false
 
     override fun onCreate() {
         super.onCreate()
-        // Jangan load di sini agar Android tidak menyembunyikan aplikasi
+        pipeline = SpeakerPipeline(this)
     }
 
-    private fun getPipeline(): SpeakerPipeline {
-        if (pipeline == null) {
-            pipeline = SpeakerPipeline(this)
-        }
-        return pipeline!!
-    }
-
+    // SET KE BAHASA INGGRIS KARENA MODEL YANG DIUNDUH ADALAH BAHASA INGGRIS
     override fun onIsLanguageAvailable(l: String?, c: String?, v: String?): Int {
-        return TextToSpeech.LANG_AVAILABLE
+        val lang = l?.lowercase() ?: return TextToSpeech.LANG_NOT_SUPPORTED
+        return if (lang == "en" || lang == "eng") TextToSpeech.LANG_AVAILABLE
+        else TextToSpeech.LANG_NOT_SUPPORTED
     }
 
     override fun onGetLanguage(): Array<String> {
         return arrayOf("eng", "USA", "")
     }
 
-    override fun onLoadLanguage(l: String?, c: String?, v: String?): Int = TextToSpeech.LANG_AVAILABLE
+    override fun onLoadLanguage(l: String?, c: String?, v: String?): Int = onIsLanguageAvailable(l, c, v)
 
     override fun onStop() { 
         stopFlag = true 
@@ -47,13 +44,11 @@ class TtsEngineService : TextToSpeechService() {
             val sampleRate = 22050 
             callback.start(sampleRate, AudioFormat.ENCODING_PCM_16BIT, 1)
 
-            // Coba panggil AI
-            val pcmShort = try {
-                getPipeline().synthesize(request.text ?: "")
-            } catch (e: Throwable) {
-                // JIKA AI GAGAL, KELUARKAN SUARA BIP
-                val beep = ShortArray(22050) { 5000 } 
-                beep
+            // PANGGIL AI (PIPER)
+            val pcmShort = pipeline.synthesize(request.text ?: "")
+            
+            if (pcmShort.isEmpty()) {
+                Log.e("PLA_TTS", "AI gagal menghasilkan suara, mengirim audio kosong.")
             }
 
             val pcmBytes = shortArrayToByteArray(pcmShort)
@@ -72,6 +67,7 @@ class TtsEngineService : TextToSpeechService() {
 
             callback.done()
         } catch (t: Throwable) {
+            Log.e("PLA_TTS", "Error saat synthesis: ${t.message}")
             callback.error()
         }
     }
