@@ -10,16 +10,16 @@ data class VoiceConfig(
         val DEFAULT = VoiceConfig(
             name = "indonesian-mms",
             modelFileName = "model.onnx",
-            configFileName = "tokens.txt"
+            configFileName = "vocab.json"
         )
 
-        // Link model MMS-TTS Indonesia (PASTI ADA)
+        // Link resmi dari Meta (Facebook)
         val MODEL_URL_CANDIDATES = listOf(
-            "https://huggingface.co/csukuangfj/vits-mms-ind/resolve/main/model.onnx"
+            "https://huggingface.co/facebook/mms-tts-ind/resolve/main/model.onnx"
         )
 
         fun configUrlFor(modelUrl: String): String {
-            return "https://huggingface.co/csukuangfj/vits-mms-ind/resolve/main/tokens.txt"
+            return "https://huggingface.co/facebook/mms-tts-ind/resolve/main/vocab.json"
         }
     }
 }
