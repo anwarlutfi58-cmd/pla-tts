@@ -25,7 +25,6 @@
             android:exported="true"
             android:label="@string/settings_title" />
 
-        <!-- INI BAGIAN YANG SAYA PERBAIKI -->
         <service
             android:name=".TtsEngineService"
             android:exported="true"
