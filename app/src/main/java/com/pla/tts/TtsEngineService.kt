@@ -27,12 +27,7 @@ class TtsEngineService : TextToSpeechService() {
     override fun onSynthesizeText(request: SynthesisRequest?, callback: SynthesisCallback?) {
         if (callback == null) return
         try {
-            val sampleRate = 16000
-            callback.start(sampleRate, AudioFormat.ENCODING_PCM_16BIT, 1)
-            
-            // Hanya mengeluarkan suara DIAM selama 1 detik (tidak mungkin crash)
-            val buffer = ByteArray(sampleRate * 2) 
-            callback.audioAvailable(buffer, 0, buffer.size)
+            callback.start(16000, AudioFormat.ENCODING_PCM_16BIT, 1)
             callback.done()
         } catch (e: Exception) {
             callback.error()
