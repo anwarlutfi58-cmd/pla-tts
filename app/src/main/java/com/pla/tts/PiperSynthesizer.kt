@@ -5,8 +5,7 @@ import android.util.Log
 import ai.onnxruntime.OnnxTensor
 import ai.onnxruntime.OrtEnvironment
 import ai.onnxruntime.OrtSession
-import java.io.File
-import java.nio.FloatBuffer
+import org.json.JSONObject
 import java.nio.LongBuffer
 
 class PiperSynthesizer(private val ctx: Context) : Synthesizer {
@@ -32,14 +31,14 @@ class PiperSynthesizer(private val ctx: Context) : Synthesizer {
             }
             env = OrtEnvironment.getEnvironment()
             
-            // Baca tokens.txt (format: karakter spasi ID)
-            val lines = modelManager.configFile.readLines()
+            // Baca vocab.json
+            val jsonString = modelManager.configFile.readText()
+            val jsonObj = JSONObject(jsonString)
             val map = HashMap<String, Int>()
-            for (line in lines) {
-                val parts = line.split(" ")
-                if (parts.size >= 2) {
-                    map[parts[0]] = parts[1].toIntOrNull() ?: 0
-                }
+            val keys = jsonObj.keys()
+            while (keys.hasNext()) {
+                val key = keys.next()
+                map[key] = jsonObj.getInt(key)
             }
             tokensMap = map
 
@@ -80,8 +79,10 @@ class PiperSynthesizer(private val ctx: Context) : Synthesizer {
         }
         
         if (ids.isEmpty()) return ShortArray(0)
-        ids.add(0, tokensMap["<s>"]?.toLong() ?: 0L) // BOS
-        ids.add(tokensMap["</s>"]?.toLong() ?: 0L)   // EOS
+        
+        // Tambahkan BOS dan EOS sesuai format MMS
+        ids.add(0, tokensMap["<s>"]?.toLong() ?: 1L)
+        ids.add(tokensMap["</s>"]?.toLong() ?: 2L)
 
         val len = ids.size.toLong()
         val inputIds = OnnxTensor.createTensor(env, LongBuffer.wrap(ids.toLongArray()), longArrayOf(1, len))
