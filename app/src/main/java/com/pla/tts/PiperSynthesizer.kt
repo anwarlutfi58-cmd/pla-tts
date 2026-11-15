@@ -25,7 +25,7 @@ class PiperSynthesizer(private val ctx: Context) : Synthesizer {
     fun reload() {
         try {
             if (!modelManager.isModelReady()) {
-                Log.e("PiperSynth", "Model file tidak ditemukan!")
+                Log.e("PiperSynth", "File model tidak ditemukan!")
                 return
             }
             env = OrtEnvironment.getEnvironment()
@@ -47,7 +47,7 @@ class PiperSynthesizer(private val ctx: Context) : Synthesizer {
             }
             session = env!!.createSession(modelManager.modelFile.absolutePath, opts)
             ready = true
-            Log.i("PiperSynth", "Model Piper berhasil dimuat!")
+            Log.i("PiperSynth", "Model berhasil dimuat!")
         } catch (t: Throwable) {
             Log.e("PiperSynth", "Gagal load model: ${t.message}")
             ready = false
@@ -59,13 +59,12 @@ class PiperSynthesizer(private val ctx: Context) : Synthesizer {
         return try {
             synthOnce(tokens.joinToString(" "))
         } catch (t: Throwable) {
-            Log.e("PiperSynth", "Gagal synthesis: ${t.message}")
+            Log.e("PiperSynth", "Gagal synth: ${t.message}")
             ShortArray(0)
         }
     }
 
     private fun synthOnce(text: String): ShortArray {
-        // Ambil fonem (sederhana, hanya memecah huruf)
         val phonemes = ArrayList<String>()
         val lower = text.lowercase()
         for (char in lower) {
@@ -77,12 +76,10 @@ class PiperSynthesizer(private val ctx: Context) : Synthesizer {
         }
 
         val ids = ArrayList<Long>()
-        // BOS
         tokensMap["^"]?.firstOrNull()?.let { ids.add(it.toLong()) }
         for (p in phonemes) {
             tokensMap[p]?.firstOrNull()?.let { ids.add(it.toLong()) }
         }
-        // EOS
         tokensMap["$"]?.firstOrNull()?.let { ids.add(it.toLong()) }
 
         if (ids.size <= 2) return ShortArray(0)
@@ -108,7 +105,6 @@ class PiperSynthesizer(private val ctx: Context) : Synthesizer {
 
         inputTensor.close(); lengthTensor.close(); scalesTensor.close(); result.close()
 
-        // Kembalikan sebagai audio
         return ShortArray(floatArr.size) {
             (floatArr[it] * 32767f).toInt().coerceIn(-32768, 32767).toShort()
         }
