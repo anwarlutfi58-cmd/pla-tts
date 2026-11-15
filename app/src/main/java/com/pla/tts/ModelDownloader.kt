@@ -49,7 +49,6 @@ class ModelDownloader(private val ctx: Context) {
                 targetConfigFile.delete()
             }
         }
-
         Result.Failure("Semua URL gagal.\n\n" + errors.joinToString("\n"))
     }
 
@@ -82,7 +81,6 @@ class ModelDownloader(private val ctx: Context) {
                 connectTimeout = 20_000
                 readTimeout = 30_000
                 instanceFollowRedirects = false 
-                // MENYAMAR SEBAGAI BROWSER CHROME
                 setRequestProperty("User-Agent", "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36")
                 setRequestProperty("Accept", "*/*")
             }
@@ -91,7 +89,12 @@ class ModelDownloader(private val ctx: Context) {
             if (code == 301 || code == 302 || code == 307 || code == 308) {
                 val newUrl = connection.getHeaderField("Location")
                 if (newUrl != null && redirects < 5) {
-                    currentUrl = newUrl
+                    // INI PERBAIKANNYA: Jika link tidak diawali http, tambahkan domain HuggingFace
+                    currentUrl = if (newUrl.startsWith("/")) {
+                        "https://huggingface.co$newUrl"
+                    } else {
+                        newUrl
+                    }
                     redirects++
                     connection.disconnect()
                     continue
