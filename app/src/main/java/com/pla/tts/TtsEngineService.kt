@@ -5,61 +5,37 @@ import android.speech.tts.SynthesisCallback
 import android.speech.tts.SynthesisRequest
 import android.speech.tts.TextToSpeech
 import android.speech.tts.TextToSpeechService
-import java.nio.ByteBuffer
-import java.nio.ByteOrder
 
 class TtsEngineService : TextToSpeechService() {
 
-    // private lateinit var pipeline: SpeakerPipeline // DIMATIKAN SEMENTARA
-    @Volatile private var stopFlag = false
-
-    override fun onCreate() {
-        super.onCreate()
-        // pipeline = SpeakerPipeline(this) // DIMATIKAN SEMENTARA
-    }
-
     override fun onIsLanguageAvailable(l: String?, c: String?, v: String?): Int {
-        val lang = l?.lowercase() ?: return TextToSpeech.LANG_NOT_SUPPORTED
-        return if (lang == "id" || lang == "ind" || lang == "en" || lang == "eng") TextToSpeech.LANG_AVAILABLE
-        else TextToSpeech.LANG_NOT_SUPPORTED
+        return TextToSpeech.LANG_AVAILABLE
     }
 
-    override fun onGetLanguage(): Array<String> = arrayOf("eng", "USA", "")
+    override fun onGetLanguage(): Array<String> {
+        return arrayOf("ind", "IDN", "")
+    }
 
-    override fun onLoadLanguage(l: String?, c: String?, v: String?): Int = onIsLanguageAvailable(l, c, v)
+    override fun onLoadLanguage(l: String?, c: String?, v: String?): Int {
+        return TextToSpeech.LANG_AVAILABLE
+    }
 
-    override fun onStop() { stopFlag = true }
+    override fun onStop() {
+        // Kosong
+    }
 
     override fun onSynthesizeText(request: SynthesisRequest?, callback: SynthesisCallback?) {
-        if (request == null || callback == null) return
-        stopFlag = false
+        if (callback == null) return
         try {
-            val sampleRate = 22050
+            val sampleRate = 16000
             callback.start(sampleRate, AudioFormat.ENCODING_PCM_16BIT, 1)
             
-            // BUNYI DUMMY SEMENTARA (Hanya untuk tes apakah Android mendeteksi aplikasi ini)
-            val textLength = (request.text?.length ?: 1) * 1000
-            val pcmShort = ShortArray(textLength) { 1000 } // Bunyi desis kecil
-            val pcmBytes = shortArrayToByteArray(pcmShort)
-            
-            val chunk = sampleRate * 200 / 1000 * 2
-            var offset = 0
-            while (offset < pcmBytes.size) {
-                if (stopFlag) { callback.error(); return }
-                val n = minOf(chunk, pcmBytes.size - offset)
-                callback.audioAvailable(pcmBytes, offset, n)
-                offset += n
-            }
+            // Hanya mengeluarkan suara DIAM selama 1 detik (tidak mungkin crash)
+            val buffer = ByteArray(sampleRate * 2) 
+            callback.audioAvailable(buffer, 0, buffer.size)
             callback.done()
-        } catch (t: Throwable) {
+        } catch (e: Exception) {
             callback.error()
         }
-    }
-
-    private fun shortArrayToByteArray(shorts: ShortArray): ByteArray {
-        val bytes = ByteArray(shorts.size * 2)
-        val buffer = ByteBuffer.wrap(bytes).order(ByteOrder.LITTLE_ENDIAN)
-        for (s in shorts) buffer.putShort(s)
-        return bytes
     }
 }
