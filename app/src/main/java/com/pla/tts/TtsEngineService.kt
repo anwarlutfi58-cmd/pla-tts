@@ -11,26 +11,33 @@ import java.nio.ByteOrder
 
 class TtsEngineService : TextToSpeechService() {
 
-    private lateinit var pipeline: SpeakerPipeline
+    private var pipeline: SpeakerPipeline? = null
     @Volatile private var stopFlag = false
+
+    private fun getPipeline(): SpeakerPipeline {
+        if (pipeline == null) {
+            pipeline = SpeakerPipeline(this)
+        }
+        return pipeline!!
+    }
 
     override fun onCreate() {
         super.onCreate()
-        pipeline = SpeakerPipeline(this)
+        // Sengaja dikosongkan agar Android tidak crash saat memuat aplikasi
     }
 
-    // SET KE BAHASA INGGRIS KARENA MODEL YANG DIUNDUH ADALAH BAHASA INGGRIS
+    // MEMAKSA ANDROID MENAMPILKAN SEMUA BAHASA
     override fun onIsLanguageAvailable(l: String?, c: String?, v: String?): Int {
-        val lang = l?.lowercase() ?: return TextToSpeech.LANG_NOT_SUPPORTED
-        return if (lang == "en" || lang == "eng") TextToSpeech.LANG_AVAILABLE
-        else TextToSpeech.LANG_NOT_SUPPORTED
+        return TextToSpeech.LANG_AVAILABLE
     }
 
     override fun onGetLanguage(): Array<String> {
         return arrayOf("eng", "USA", "")
     }
 
-    override fun onLoadLanguage(l: String?, c: String?, v: String?): Int = onIsLanguageAvailable(l, c, v)
+    override fun onLoadLanguage(l: String?, c: String?, v: String?): Int {
+        return TextToSpeech.LANG_AVAILABLE
+    }
 
     override fun onStop() { 
         stopFlag = true 
@@ -44,11 +51,12 @@ class TtsEngineService : TextToSpeechService() {
             val sampleRate = 22050 
             callback.start(sampleRate, AudioFormat.ENCODING_PCM_16BIT, 1)
 
-            // PANGGIL AI (PIPER)
-            val pcmShort = pipeline.synthesize(request.text ?: "")
-            
-            if (pcmShort.isEmpty()) {
-                Log.e("PLA_TTS", "AI gagal menghasilkan suara, mengirim audio kosong.")
+            // Memanggil mesin AI
+            val pcmShort = try {
+                getPipeline().synthesize(request.text ?: "")
+            } catch (e: Throwable) {
+                Log.e("PLA_TTS", "AI Error: ${e.message}")
+                ShortArray(0)
             }
 
             val pcmBytes = shortArrayToByteArray(pcmShort)
@@ -67,7 +75,6 @@ class TtsEngineService : TextToSpeechService() {
 
             callback.done()
         } catch (t: Throwable) {
-            Log.e("PLA_TTS", "Error saat synthesis: ${t.message}")
             callback.error()
         }
     }
