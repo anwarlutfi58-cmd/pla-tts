@@ -13,7 +13,6 @@ data class VoiceConfig(
             configFileName = "en_US-lessac-medium.onnx.json"
         )
 
-        // Link bahasa Inggris (PASTI BERHASIL SEPERTI TESMU TADI)
         val MODEL_URL_CANDIDATES = listOf(
             "https://huggingface.co/rhasspy/piper-voices/resolve/main/en/en_US/lessac/medium/en_US-lessac-medium.onnx"
         )
