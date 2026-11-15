@@ -24,56 +24,38 @@ class TtsEngineService : TextToSpeechService() {
         else TextToSpeech.LANG_NOT_SUPPORTED
     }
 
-    override fun onGetLanguage(): Array<String> {
-        return arrayOf("ind", "IDN", "")
-    }
+    override fun onGetLanguage(): Array<String> = arrayOf("ind", "IDN", "")
 
-    override fun onLoadLanguage(l: String?, c: String?, v: String?): Int =
-        onIsLanguageAvailable(l, c, v)
+    override fun onLoadLanguage(l: String?, c: String?, v: String?): Int = onIsLanguageAvailable(l, c, v)
 
-    override fun onStop() { 
-        stopFlag = true 
-    }
+    override fun onStop() { stopFlag = true }
 
     override fun onSynthesizeText(request: SynthesisRequest?, callback: SynthesisCallback?) {
         if (request == null || callback == null) return
-        
         stopFlag = false
         try {
-            val sampleRate = 22050
+            val sampleRate = 16000
             callback.start(sampleRate, AudioFormat.ENCODING_PCM_16BIT, 1)
-
-            // 1. Dapatkan data audio dalam bentuk ShortArray
             val pcmShort = pipeline.synthesize(request.text ?: "")
-            
-            // 2. Konversi ke ByteArray (wajib untuk Android TTS)
             val pcmBytes = shortArrayToByteArray(pcmShort)
-
-            val chunk = sampleRate * 200 / 1000 * 2 // 200ms * 2 byte per sample
+            val chunk = sampleRate * 200 / 1000 * 2
             var offset = 0
             while (offset < pcmBytes.size) {
-                if (stopFlag) { 
-                    callback.error()
-                    return 
-                }
+                if (stopFlag) { callback.error(); return }
                 val n = minOf(chunk, pcmBytes.size - offset)
                 callback.audioAvailable(pcmBytes, offset, n)
                 offset += n
             }
-
             callback.done()
         } catch (t: Throwable) {
             callback.error()
         }
     }
 
-    // Fungsi bantuan untuk mengubah ShortArray ke ByteArray (Little Endian)
     private fun shortArrayToByteArray(shorts: ShortArray): ByteArray {
         val bytes = ByteArray(shorts.size * 2)
         val buffer = ByteBuffer.wrap(bytes).order(ByteOrder.LITTLE_ENDIAN)
-        for (s in shorts) {
-            buffer.putShort(s)
-        }
+        for (s in shorts) buffer.putShort(s)
         return bytes
     }
 }
