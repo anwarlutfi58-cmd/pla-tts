@@ -6,13 +6,15 @@ import ai.onnxruntime.OnnxTensor
 import ai.onnxruntime.OrtEnvironment
 import ai.onnxruntime.OrtSession
 import org.json.JSONObject
+import java.nio.FloatBuffer
 import java.nio.LongBuffer
 
 class PiperSynthesizer(private val ctx: Context) : Synthesizer {
 
     private var session: OrtSession? = null
     private var env: OrtEnvironment? = null
-    private var tokensMap: Map<String, Int> = emptyMap()
+    private var g2p: PiperG2P? = null
+    private var sampleRate: Int = 22050
     private var ready: Boolean = false
     private val fallback = DummyToneSynthesizer()
     private val modelManager = ModelManager(ctx)
@@ -30,17 +32,12 @@ class PiperSynthesizer(private val ctx: Context) : Synthesizer {
                 return
             }
             env = OrtEnvironment.getEnvironment()
+            val configJson = modelManager.configFile.readText()
+            val phonemeMap = parsePhonemeMap(configJson)
+            g2p = PiperG2P(phonemeMap)
             
-            // Baca vocab.json
-            val jsonString = modelManager.configFile.readText()
-            val jsonObj = JSONObject(jsonString)
-            val map = HashMap<String, Int>()
-            val keys = jsonObj.keys()
-            while (keys.hasNext()) {
-                val key = keys.next()
-                map[key] = jsonObj.getInt(key)
-            }
-            tokensMap = map
+            sampleRate = JSONObject(configJson).optJSONObject("audio")
+                ?.optInt("sample_rate", 22050) ?: 22050
 
             val opts = OrtSession.SessionOptions().apply {
                 setIntraOpNumThreads(2)
@@ -48,9 +45,9 @@ class PiperSynthesizer(private val ctx: Context) : Synthesizer {
             }
             session = env!!.createSession(modelManager.modelFile.absolutePath, opts)
             ready = true
-            Log.i(TAG, "Model MMS Indonesia berhasil dimuat")
+            Log.i(TAG, "Piper model loaded OK")
         } catch (t: Throwable) {
-            Log.w(TAG, "Gagal load model: ${t.message}", t)
+            Log.w(TAG, "Gagal load model", t)
             ready = false
             closeSession()
         }
@@ -66,33 +63,26 @@ class PiperSynthesizer(private val ctx: Context) : Synthesizer {
         return try {
             synthOnce(tokens.joinToString(" "))
         } catch (t: Throwable) {
-            Log.w(TAG, "Sintesis gagal: ${t.message}")
+            Log.w(TAG, "Sintesis gagal", t)
             fallback.synthesize(tokens)
         }
     }
 
     private fun synthOnce(text: String): ShortArray {
-        val ids = ArrayList<Long>()
-        for (char in text) {
-            val id = tokensMap[char.toString()] ?: tokensMap["<unk>"] ?: 0
-            ids.add(id.toLong())
-        }
-        
+        val ids = g2p!!.textToPhonemeIds(text)
         if (ids.isEmpty()) return ShortArray(0)
-        
-        // Tambahkan BOS dan EOS sesuai format MMS
-        ids.add(0, tokensMap["<s>"]?.toLong() ?: 1L)
-        ids.add(tokensMap["</s>"]?.toLong() ?: 2L)
 
         val len = ids.size.toLong()
-        val inputIds = OnnxTensor.createTensor(env, LongBuffer.wrap(ids.toLongArray()), longArrayOf(1, len))
-        val attentionMask = OnnxTensor.createTensor(env, LongBuffer.wrap(LongArray(ids.size) { 1L }), longArrayOf(1, len))
+        val inputTensor = OnnxTensor.createTensor(env, LongBuffer.wrap(ids), longArrayOf(1, len))
+        val lengthTensor = OnnxTensor.createTensor(env, LongBuffer.wrap(longArrayOf(len)), longArrayOf(1))
+        val scales = floatArrayOf(0.667f, 1.0f, 0.8f)
+        val scalesTensor = OnnxTensor.createTensor(env, FloatBuffer.wrap(scales), longArrayOf(3))
 
         val inputs = mapOf(
-            "input_ids" to inputIds,
-            "attention_mask" to attentionMask
+            "input" to inputTensor,
+            "input_lengths" to lengthTensor,
+            "scales" to scalesTensor
         )
-        
         val result = session!!.run(inputs)
         val out = result[0].value
         val floatArr: FloatArray = when (out) {
@@ -100,20 +90,31 @@ class PiperSynthesizer(private val ctx: Context) : Synthesizer {
             else -> throw IllegalStateException("Unexpected output")
         }
 
-        inputIds.close(); attentionMask.close(); result.close()
+        inputTensor.close(); lengthTensor.close(); scalesTensor.close(); result.close()
 
         return ShortArray(floatArr.size) {
             (floatArr[it] * 32767f).toInt().coerceIn(-32768, 32767).toShort()
         }
     }
 
-    companion object { private const val TAG = "MmsSynthesizer" }
+    private fun parsePhonemeMap(json: String): Map<String, IntArray> {
+        val obj = JSONObject(json)
+        val mapObj = obj.optJSONObject("phoneme_id_map") ?: return emptyMap()
+        val result = HashMap<String, IntArray>()
+        for (key in mapObj.keys()) {
+            val arr = mapObj.getJSONArray(key)
+            result[key] = IntArray(arr.length()) { arr.getInt(it) }
+        }
+        return result
+    }
+
+    companion object { private const val TAG = "PiperSynthesizer" }
 }
 
 class DummyToneSynthesizer : Synthesizer {
     override fun synthesize(tokens: List<String>): ShortArray {
         if (tokens.isEmpty()) return ShortArray(0)
-        val sr = 16000
+        val sr = 22050
         val perToken = sr * 120 / 1000
         val out = ShortArray(tokens.size * perToken)
         var idx = 0
