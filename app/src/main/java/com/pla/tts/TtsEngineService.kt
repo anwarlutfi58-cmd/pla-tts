@@ -8,7 +8,7 @@ import android.speech.tts.TextToSpeechService
 
 class TtsEngineService : TextToSpeechService() {
 
-    override fun onIsLanguageAvailable(l: String?, c: String?, v: String?): Int {
+    override fun onIsLanguageAvailable(lang: String?, country: String?, variant: String?): Int {
         return TextToSpeech.LANG_AVAILABLE
     }
 
@@ -16,7 +16,7 @@ class TtsEngineService : TextToSpeechService() {
         return arrayOf("ind", "IDN", "")
     }
 
-    override fun onLoadLanguage(l: String?, c: String?, v: String?): Int {
+    override fun onLoadLanguage(lang: String?, country: String?, variant: String?): Int {
         return TextToSpeech.LANG_AVAILABLE
     }
 
@@ -28,6 +28,9 @@ class TtsEngineService : TextToSpeechService() {
         if (callback == null) return
         try {
             callback.start(16000, AudioFormat.ENCODING_PCM_16BIT, 1)
+            // Mengirim audio kosong (diam) 0.5 detik
+            val dummyAudio = ByteArray(16000) 
+            callback.audioAvailable(dummyAudio, 0, dummyAudio.size)
             callback.done()
         } catch (e: Exception) {
             callback.error()
