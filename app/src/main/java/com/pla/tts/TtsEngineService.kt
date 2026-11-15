@@ -15,7 +15,7 @@ class TtsEngineService : TextToSpeechService() {
 
     override fun onCreate() {
         super.onCreate()
-        // KOSONGKAN DULU. Jangan load mesin AI saat aplikasi baru dipindai Android.
+        // Jangan load di sini agar Android tidak menyembunyikan aplikasi
     }
 
     private fun getPipeline(): SpeakerPipeline {
@@ -25,21 +25,15 @@ class TtsEngineService : TextToSpeechService() {
         return pipeline!!
     }
 
-    // KEMBALIKAN DEKLARASI BAHASA INDONESIA & INGGRIS
     override fun onIsLanguageAvailable(l: String?, c: String?, v: String?): Int {
-        val lang = l?.lowercase() ?: return TextToSpeech.LANG_NOT_SUPPORTED
-        return if (lang == "id" || lang == "ind" || lang == "en" || lang == "eng") {
-            TextToSpeech.LANG_AVAILABLE
-        } else {
-            TextToSpeech.LANG_NOT_SUPPORTED
-        }
+        return TextToSpeech.LANG_AVAILABLE
     }
 
     override fun onGetLanguage(): Array<String> {
-        return arrayOf("ind", "IDN", "")
+        return arrayOf("eng", "USA", "")
     }
 
-    override fun onLoadLanguage(l: String?, c: String?, v: String?): Int = onIsLanguageAvailable(l, c, v)
+    override fun onLoadLanguage(l: String?, c: String?, v: String?): Int = TextToSpeech.LANG_AVAILABLE
 
     override fun onStop() { 
         stopFlag = true 
@@ -53,12 +47,13 @@ class TtsEngineService : TextToSpeechService() {
             val sampleRate = 22050 
             callback.start(sampleRate, AudioFormat.ENCODING_PCM_16BIT, 1)
 
-            // Panggil AI di dalam blok try-catch yang aman
+            // Coba panggil AI
             val pcmShort = try {
                 getPipeline().synthesize(request.text ?: "")
             } catch (e: Throwable) {
-                // JIKA AI GAGAL (misal model tidak cocok), KELUARKAN BUNYI BIP
-                ShortArray(22050) { 5000 } 
+                // JIKA AI GAGAL, KELUARKAN SUARA BIP
+                val beep = ShortArray(22050) { 5000 } 
+                beep
             }
 
             val pcmBytes = shortArrayToByteArray(pcmShort)
