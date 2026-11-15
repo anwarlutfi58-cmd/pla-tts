@@ -1,4 +1,4 @@
-package com.platts
+package com.pla.tts
 
 data class ProsodySegment(
     val tokens: List<String>,
@@ -11,44 +11,59 @@ data class ProsodySegment(
 
 class ProsodyEngine {
 
-    fun buildSegments(tokens: List<String>, style: String): List<ProsodySegment> {
+    fun buildSegments(text: String, style: String): List<ProsodySegment> {
         val preset = stylePreset(style)
         val segments = mutableListOf<ProsodySegment>()
-        var buffer = mutableListOf<String>()
+        val buffer = StringBuilder()
+
+        val tokens = text.split(' ')
+            .filter { it.isNotBlank() }
 
         for (tok in tokens) {
-            buffer.add(tok)
-            val end = tok in setOf(".", "!", "?")
-            val soft = tok in setOf(",", ";", ":")
-            if (end || soft) {
+            buffer.append(tok).append(' ')
+            val lastChar = tok.lastOrNull()
+            val isEnd = lastChar == '.' || lastChar == '!' || lastChar == '?'
+            val isSoft = lastChar == ',' || lastChar == ';' || lastChar == ':'
+
+            if (isEnd || isSoft) {
                 segments.add(
                     ProsodySegment(
-                        tokens = buffer.toList(),
+                        tokens = buffer.toString().trim().split(' '),
                         rate = preset.rate,
                         pitch = preset.pitch,
                         volume = preset.volume,
-                        pauseAfterMs = when (tok) {
-                            "," -> 150; ";", ":" -> 200
-                            "." -> 400; "?", "!" -> 350
+                        pauseAfterMs = when (lastChar) {
+                            ',' -> 150; ';', ':' -> 200
+                            '.' -> 400; '?', '!' -> 350
                             else -> 0
                         },
-                        risingIntonation = tok == "?"
+                        risingIntonation = lastChar == '?'
                     )
                 )
-                buffer = mutableListOf()
+                buffer.clear()
             }
         }
-        if (buffer.isNotEmpty())
-            segments.add(ProsodySegment(buffer, preset.rate, preset.pitch, preset.volume, 0, false))
+        if (buffer.isNotEmpty()) {
+            segments.add(
+                ProsodySegment(
+                    buffer.toString().trim().split(' '),
+                    preset.rate, preset.pitch, preset.volume, 0, false
+                )
+            )
+        }
         return segments
     }
 
     fun applyShaping(pcm: ShortArray, seg: ProsodySegment, settings: PlaSettings): ShortArray {
+        val rate = (seg.rate * settings.speed).coerceIn(0.5f, 2.0f)
+        val pitch = (seg.pitch * settings.pitch).coerceIn(0.5f, 2.0f)
         val vol = (seg.volume * settings.volume).coerceIn(0f, 2f)
-        // TODO minggu 3: Sonic untuk rate & pitch
-        return if (vol != 1.0f)
-            ShortArray(pcm.size) { (pcm[it] * vol).toInt().coerceIn(-32768, 32767).toShort() }
-        else pcm
+
+        var out = pcm
+        if (rate != 1.0f) out = AudioEffects.timeStretch(out, rate)
+        if (pitch != 1.0f) out = AudioEffects.pitchShift(out, pitch)
+        if (vol != 1.0f) out = AudioEffects.applyVolume(out, vol)
+        return out
     }
 
     private data class Preset(val rate: Float, val pitch: Float, val volume: Float)
