@@ -1,0 +1,55 @@
+<?xml version="1.0" encoding="utf-8"?>
+<ScrollView xmlns:android="http://schemas.android.com/apk/res/android"
+    android:layout_width="match_parent"
+    android:layout_height="match_parent">
+
+    <LinearLayout
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:orientation="vertical"
+        android:padding="24dp">
+
+        <TextView
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:text="@string/settings_title"
+            android:textSize="22sp"
+            android:textStyle="bold"
+            android:layout_marginBottom="16dp" />
+
+        <TextView android:id="@+id/labelSpeed" android:layout_width="wrap_content"
+            android:layout_height="wrap_content" android:text="Kecepatan: 1.00x" />
+        <SeekBar android:id="@+id/seekSpeed" android:layout_width="match_parent"
+            android:layout_height="wrap_content" android:max="150" />
+
+        <TextView android:id="@+id/labelPitch" android:layout_width="wrap_content"
+            android:layout_height="wrap_content" android:text="Nada: 1.00x" android:layout_marginTop="12dp" />
+        <SeekBar android:id="@+id/seekPitch" android:layout_width="match_parent"
+            android:layout_height="wrap_content" android:max="150" />
+
+        <TextView android:id="@+id/labelVolume" android:layout_width="wrap_content"
+            android:layout_height="wrap_content" android:text="Volume: 100%" android:layout_marginTop="12dp" />
+        <SeekBar android:id="@+id/seekVolume" android:layout_width="match_parent"
+            android:layout_height="wrap_content" android:max="100" />
+
+        <Switch android:id="@+id/switchEmoji" android:layout_width="match_parent"
+            android:layout_height="wrap_content" android:text="@string/settings_emoji"
+            android:layout_marginTop="16dp" />
+
+        <Switch android:id="@+id/switchPunct" android:layout_width="match_parent"
+            android:layout_height="wrap_content" android:text="@string/settings_punct" />
+
+        <Switch android:id="@+id/switchCache" android:layout_width="match_parent"
+            android:layout_height="wrap_content" android:text="@string/settings_cache" />
+
+        <com.google.android.material.button.MaterialButton
+            android:id="@+id/btnSave" android:layout_width="match_parent"
+            android:layout_height="wrap_content" android:text="@string/settings_save"
+            android:layout_marginTop="24dp" />
+
+        <com.google.android.material.button.MaterialButton
+            android:id="@+id/btnReset" android:layout_width="match_parent"
+            android:layout_height="wrap_content" android:text="@string/settings_reset"
+            style="@style/Widget.MaterialComponents.Button.OutlinedButton" />
+    </LinearLayout>
+</ScrollView>
