@@ -1,11 +1,10 @@
-package com.platts
+package com.pla.tts
 
 import android.media.AudioFormat
 import android.speech.tts.SynthesisCallback
 import android.speech.tts.SynthesisRequest
 import android.speech.tts.TextToSpeech
 import android.speech.tts.TextToSpeechService
-import kotlin.concurrent.thread
 
 class TtsEngineService : TextToSpeechService() {
 
@@ -23,36 +22,42 @@ class TtsEngineService : TextToSpeechService() {
         else TextToSpeech.LANG_NOT_SUPPORTED
     }
 
-    override fun onGetLanguage(): String = "ind"
+    override fun onGetLanguage(): Array<String> {
+        return arrayOf("ind", "IDN", "")
+    }
 
     override fun onLoadLanguage(l: String?, c: String?, v: String?): Int =
         onIsLanguageAvailable(l, c, v)
 
-    override fun onStop() { stopFlag = true }
+    override fun onStop() { 
+        stopFlag = true 
+    }
 
-    override fun onSynthesizeText(request: SynthesisRequest, callback: SynthesisCallback): Int {
+    override fun onSynthesizeText(request: SynthesisRequest?, callback: SynthesisCallback?) {
+        if (request == null || callback == null) return
+        
         stopFlag = false
-        return try {
+        try {
             val sampleRate = 22050
             callback.start(sampleRate, AudioFormat.ENCODING_PCM_16BIT, 1)
 
             val pcm = pipeline.synthesize(request.text ?: "")
 
-            // Streaming per chunk 200 ms → mulai bunyi lebih cepat, responsif saat scroll
             val chunk = sampleRate * 200 / 1000
             var offset = 0
             while (offset < pcm.size) {
-                if (stopFlag) { callback.error(); return TextToSpeech.ERROR }
+                if (stopFlag) { 
+                    callback.error()
+                    return 
+                }
                 val n = minOf(chunk, pcm.size - offset)
                 callback.audioAvailable(pcm, offset, n)
                 offset += n
             }
 
             callback.done()
-            TextToSpeech.SUCCESS
         } catch (t: Throwable) {
             callback.error()
-            TextToSpeech.ERROR
         }
     }
 }
