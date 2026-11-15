@@ -9,9 +9,6 @@ import java.io.FileOutputStream
 import java.net.HttpURLConnection
 import java.net.URL
 
-/**
- * Unduh model + config dari URL dengan dukungan resume, progress, dan cancel.
- */
 class ModelDownloader(private val ctx: Context) {
 
     @Volatile private var cancelled = false
@@ -28,10 +25,6 @@ class ModelDownloader(private val ctx: Context) {
         object Cancelled : Result()
     }
 
-    /**
-     * Coba setiap URL di [urls] berurutan. Yang pertama sukses, dipakai.
-     * Kalau semua gagal, kembalikan Failure dengan pesan gabungan.
-     */
     suspend fun downloadFromCandidates(
         urls: List<String>,
         targetModelFile: File,
@@ -51,16 +44,13 @@ class ModelDownloader(private val ctx: Context) {
                 if (cancelled) return@withContext Result.Cancelled
                 return@withContext Result.Success(targetModelFile, targetConfigFile, url)
             } catch (t: Throwable) {
-                errors.add("$url → ${t.message}")
+                errors.add("$url -> ${t.message}")
                 targetModelFile.delete()
                 targetConfigFile.delete()
             }
         }
 
-        Result.Failure(
-            "Semua URL gagal. Periksa koneksi internet atau tempel URL kustom.\n\n" +
-                errors.joinToString("\n")
-        )
+        Result.Failure("Semua URL gagal.\n\n" + errors.joinToString("\n"))
     }
 
     suspend fun downloadFromCustomUrl(
@@ -71,9 +61,10 @@ class ModelDownloader(private val ctx: Context) {
     ): Result = withContext(Dispatchers.IO) {
         cancelled = false
         try {
-            downloadOne(modelUrl, targetModelFile, onProgress)
-            downloadOne(VoiceConfig.configUrlFor(modelUrl), targetConfigFile, onProgress)
-            Result.Success(targetModelFile, targetConfigFile, modelUrl)
+            val cleanUrl = modelUrl.trim()
+            downloadOne(cleanUrl, targetModelFile, onProgress)
+            downloadOne(VoiceConfig.configUrlFor(cleanUrl), targetConfigFile, onProgress)
+            Result.Success(targetModelFile, targetConfigFile, cleanUrl)
         } catch (t: Throwable) {
             targetModelFile.delete()
             targetConfigFile.delete()
@@ -82,13 +73,33 @@ class ModelDownloader(private val ctx: Context) {
     }
 
     private fun downloadOne(urlStr: String, target: File, onProgress: (Progress) -> Unit) {
-        val existing = if (target.exists()) target.length() else 0L
-        val connection = (URL(urlStr).openConnection() as HttpURLConnection).apply {
-            connectTimeout = 20_000
-            readTimeout = 30_000
-            instanceFollowRedirects = true
-            setRequestProperty("User-Agent", "PLA-TTS/1.0 (Android)")
-            if (existing > 0) setRequestProperty("Range", "bytes=$existing-")
+        var currentUrl = urlStr
+        var redirects = 0
+        var connection: HttpURLConnection
+
+        while (true) {
+            connection = (URL(currentUrl).openConnection() as HttpURLConnection).apply {
+                connectTimeout = 20_000
+                readTimeout = 30_000
+                instanceFollowRedirects = false 
+                // MENYAMAR SEBAGAI BROWSER CHROME
+                setRequestProperty("User-Agent", "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36")
+                setRequestProperty("Accept", "*/*")
+            }
+
+            val code = connection.responseCode
+            if (code == 301 || code == 302 || code == 307 || code == 308) {
+                val newUrl = connection.getHeaderField("Location")
+                if (newUrl != null && redirects < 5) {
+                    currentUrl = newUrl
+                    redirects++
+                    connection.disconnect()
+                    continue
+                } else {
+                    throw RuntimeException("Redirect gagal/terlalu banyak")
+                }
+            }
+            break
         }
 
         try {
@@ -98,38 +109,32 @@ class ModelDownloader(private val ctx: Context) {
             }
 
             val contentLength = connection.contentLengthLong
-            val total = if (code == 206) contentLength + existing else contentLength
-            var downloaded = if (code == 206) existing else 0L
+            var downloaded = 0L
 
             target.parentFile?.mkdirs()
-            val append = (code == 206)
-
             connection.inputStream.use { input ->
-                FileOutputStream(target, append).use { output ->
+                FileOutputStream(target, false).use { output ->
                     val buf = ByteArray(64 * 1024)
                     var lastEmit = 0L
                     var startTime = SystemClock.elapsedRealtime()
-                    var startBytes = downloaded
+                    
                     while (true) {
                         if (cancelled) throw RuntimeException("Dibatalkan")
                         val n = input.read(buf)
                         if (n < 0) break
                         output.write(buf, 0, n)
                         downloaded += n
+                        
                         val now = SystemClock.elapsedRealtime()
                         if (now - lastEmit > 150) {
                             val elapsed = (now - startTime).coerceAtLeast(1)
-                            val speed = ((downloaded - startBytes) * 1000L / elapsed)
-                            onProgress(Progress(downloaded, total, speed))
+                            val speed = (downloaded * 1000L / elapsed)
+                            onProgress(Progress(downloaded, contentLength, speed))
                             lastEmit = now
                         }
                     }
-                    onProgress(Progress(downloaded, total, 0))
+                    onProgress(Progress(downloaded, contentLength, 0))
                 }
-            }
-
-            if (total > 0 && downloaded < total) {
-                throw RuntimeException("Unduhan tidak lengkap ($downloaded/$total byte)")
             }
         } finally {
             connection.disconnect()
