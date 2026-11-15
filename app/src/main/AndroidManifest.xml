@@ -3,7 +3,6 @@
 
     <uses-permission android:name="android.permission.INTERNET" />
 
-    <!-- KUNCI UTAMA AGAR MUNCUL DI SAMSUNG -->
     <queries>
         <intent>
             <action android:name="android.intent.action.TTS_SERVICE" />
@@ -18,8 +17,7 @@
 
         <activity
             android:name=".MainActivity"
-            android:exported="true"
-            android:label="@string/app_name">
+            android:exported="true">
             <intent-filter>
                 <action android:name="android.intent.action.MAIN" />
                 <category android:name="android.intent.category.LAUNCHER" />
@@ -33,7 +31,6 @@
             android:permission="android.permission.BIND_TTS_SERVICE">
             <intent-filter>
                 <action android:name="android.intent.action.TTS_SERVICE" />
-                <!-- KUNCI KEDUA -->
                 <category android:name="android.intent.category.DEFAULT" />
             </intent-filter>
             <meta-data
