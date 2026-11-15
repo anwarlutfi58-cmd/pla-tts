@@ -5,35 +5,70 @@ import android.speech.tts.SynthesisCallback
 import android.speech.tts.SynthesisRequest
 import android.speech.tts.TextToSpeech
 import android.speech.tts.TextToSpeechService
+import java.nio.ByteBuffer
+import java.nio.ByteOrder
 
 class TtsEngineService : TextToSpeechService() {
 
-    override fun onIsLanguageAvailable(lang: String?, country: String?, variant: String?): Int {
+    private lateinit var pipeline: SpeakerPipeline
+    @Volatile private var stopFlag = false
+
+    override fun onCreate() {
+        super.onCreate()
+        // Menyalakan mesin AI (ONNX)
+        pipeline = SpeakerPipeline(this)
+    }
+
+    override fun onIsLanguageAvailable(l: String?, c: String?, v: String?): Int {
         return TextToSpeech.LANG_AVAILABLE
     }
 
     override fun onGetLanguage(): Array<String> {
-        return arrayOf("ind", "IDN", "")
+        return arrayOf("eng", "USA", "") // Sementara set ke English dulu karena model yang terunduh adalah lessac (Inggris)
     }
 
-    override fun onLoadLanguage(lang: String?, country: String?, variant: String?): Int {
+    override fun onLoadLanguage(l: String?, c: String?, v: String?): Int {
         return TextToSpeech.LANG_AVAILABLE
     }
 
-    override fun onStop() {
-        // Kosong
+    override fun onStop() { 
+        stopFlag = true 
     }
 
     override fun onSynthesizeText(request: SynthesisRequest?, callback: SynthesisCallback?) {
-        if (callback == null) return
+        if (request == null || callback == null) return
+        
+        stopFlag = false
         try {
-            callback.start(16000, AudioFormat.ENCODING_PCM_16BIT, 1)
-            // Mengirim audio kosong (diam) 0.5 detik
-            val dummyAudio = ByteArray(16000) 
-            callback.audioAvailable(dummyAudio, 0, dummyAudio.size)
+            val sampleRate = 22050 // Standar Piper
+            callback.start(sampleRate, AudioFormat.ENCODING_PCM_16BIT, 1)
+
+            // Mengubah teks menjadi suara menggunakan AI
+            val pcmShort = pipeline.synthesize(request.text ?: "")
+            val pcmBytes = shortArrayToByteArray(pcmShort)
+
+            val chunk = sampleRate * 200 / 1000 * 2 // Kirim per 200ms agar tidak delay
+            var offset = 0
+            while (offset < pcmBytes.size) {
+                if (stopFlag) { 
+                    callback.error()
+                    return 
+                }
+                val n = minOf(chunk, pcmBytes.size - offset)
+                callback.audioAvailable(pcmBytes, offset, n)
+                offset += n
+            }
+
             callback.done()
-        } catch (e: Exception) {
+        } catch (t: Throwable) {
             callback.error()
         }
+    }
+
+    private fun shortArrayToByteArray(shorts: ShortArray): ByteArray {
+        val bytes = ByteArray(shorts.size * 2)
+        val buffer = ByteBuffer.wrap(bytes).order(ByteOrder.LITTLE_ENDIAN)
+        for (s in shorts) buffer.putShort(s)
+        return bytes
     }
 }
