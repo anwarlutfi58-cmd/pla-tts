@@ -14,7 +14,11 @@ class SpeakerPipeline(ctx: Context) {
     fun synthesize(text: String): ShortArray {
         val normalized = normalizer.normalize(text)
         val cacheKey = "$normalized|${settings.style}|${settings.speed}|${settings.pitch}|${settings.volume}"
-        if (settings.useCache) cache.get(cacheKey)?.let { return it }
+        
+        if (settings.useCache) {
+            val cached = cache.get(cacheKey)
+            if (cached != null) return cached
+        }
 
         val segments = prosody.buildSegments(normalized, settings.style)
 
@@ -22,8 +26,17 @@ class SpeakerPipeline(ctx: Context) {
         for (seg in segments) {
             val pcm = synth.synthesize(seg.tokens)
             val shaped = prosody.applyShaping(pcm, seg, settings)
-            out.addAll(shaped.toList())
-            if (seg.pauseAfterMs > 0) out.addAll(silence(seg.pauseAfterMs))
+            
+            for (s in shaped) {
+                out.add(s)
+            }
+            
+            if (seg.pauseAfterMs > 0) {
+                val silentPcm = silence(seg.pauseAfterMs)
+                for (s in silentPcm) {
+                    out.add(s)
+                }
+            }
         }
 
         val result = out.toShortArray()
