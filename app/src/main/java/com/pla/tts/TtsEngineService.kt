@@ -15,21 +15,21 @@ class TtsEngineService : TextToSpeechService() {
 
     override fun onCreate() {
         super.onCreate()
-        // Menyalakan mesin AI (ONNX)
         pipeline = SpeakerPipeline(this)
     }
 
+    // MENGEMBALIKAN BAHASA INGGRIS AGAR MUNCUL DI DAFTAR
     override fun onIsLanguageAvailable(l: String?, c: String?, v: String?): Int {
-        return TextToSpeech.LANG_AVAILABLE
+        val lang = l?.lowercase() ?: return TextToSpeech.LANG_NOT_SUPPORTED
+        return if (lang == "en" || lang == "eng") TextToSpeech.LANG_AVAILABLE
+        else TextToSpeech.LANG_NOT_SUPPORTED
     }
 
     override fun onGetLanguage(): Array<String> {
-        return arrayOf("eng", "USA", "") // Sementara set ke English dulu karena model yang terunduh adalah lessac (Inggris)
+        return arrayOf("eng", "USA", "")
     }
 
-    override fun onLoadLanguage(l: String?, c: String?, v: String?): Int {
-        return TextToSpeech.LANG_AVAILABLE
-    }
+    override fun onLoadLanguage(l: String?, c: String?, v: String?): Int = onIsLanguageAvailable(l, c, v)
 
     override fun onStop() { 
         stopFlag = true 
@@ -40,14 +40,21 @@ class TtsEngineService : TextToSpeechService() {
         
         stopFlag = false
         try {
-            val sampleRate = 22050 // Standar Piper
+            val sampleRate = 22050 
             callback.start(sampleRate, AudioFormat.ENCODING_PCM_16BIT, 1)
 
-            // Mengubah teks menjadi suara menggunakan AI
-            val pcmShort = pipeline.synthesize(request.text ?: "")
+            // Panggil AI. Jika AI crash, tangkap error-nya.
+            val pcmShort = try {
+                pipeline.synthesize(request.text ?: "")
+            } catch (e: Exception) {
+                // Jika AI gagal, buat suara beep panjang sebagai pertanda (agar tidak diam total)
+                val beep = ShortArray(22050) { 5000 } 
+                beep
+            }
+
             val pcmBytes = shortArrayToByteArray(pcmShort)
 
-            val chunk = sampleRate * 200 / 1000 * 2 // Kirim per 200ms agar tidak delay
+            val chunk = sampleRate * 200 / 1000 * 2
             var offset = 0
             while (offset < pcmBytes.size) {
                 if (stopFlag) { 
