@@ -10,23 +10,33 @@ import java.nio.ByteOrder
 
 class TtsEngineService : TextToSpeechService() {
 
-    private lateinit var pipeline: SpeakerPipeline
+    private var pipeline: SpeakerPipeline? = null
     @Volatile private var stopFlag = false
 
     override fun onCreate() {
         super.onCreate()
-        pipeline = SpeakerPipeline(this)
+        // KOSONGKAN DULU. Jangan load mesin AI saat aplikasi baru dipindai Android.
     }
 
-    // MENGEMBALIKAN BAHASA INGGRIS AGAR MUNCUL DI DAFTAR
+    private fun getPipeline(): SpeakerPipeline {
+        if (pipeline == null) {
+            pipeline = SpeakerPipeline(this)
+        }
+        return pipeline!!
+    }
+
+    // KEMBALIKAN DEKLARASI BAHASA INDONESIA & INGGRIS
     override fun onIsLanguageAvailable(l: String?, c: String?, v: String?): Int {
         val lang = l?.lowercase() ?: return TextToSpeech.LANG_NOT_SUPPORTED
-        return if (lang == "en" || lang == "eng") TextToSpeech.LANG_AVAILABLE
-        else TextToSpeech.LANG_NOT_SUPPORTED
+        return if (lang == "id" || lang == "ind" || lang == "en" || lang == "eng") {
+            TextToSpeech.LANG_AVAILABLE
+        } else {
+            TextToSpeech.LANG_NOT_SUPPORTED
+        }
     }
 
     override fun onGetLanguage(): Array<String> {
-        return arrayOf("eng", "USA", "")
+        return arrayOf("ind", "IDN", "")
     }
 
     override fun onLoadLanguage(l: String?, c: String?, v: String?): Int = onIsLanguageAvailable(l, c, v)
@@ -43,13 +53,12 @@ class TtsEngineService : TextToSpeechService() {
             val sampleRate = 22050 
             callback.start(sampleRate, AudioFormat.ENCODING_PCM_16BIT, 1)
 
-            // Panggil AI. Jika AI crash, tangkap error-nya.
+            // Panggil AI di dalam blok try-catch yang aman
             val pcmShort = try {
-                pipeline.synthesize(request.text ?: "")
-            } catch (e: Exception) {
-                // Jika AI gagal, buat suara beep panjang sebagai pertanda (agar tidak diam total)
-                val beep = ShortArray(22050) { 5000 } 
-                beep
+                getPipeline().synthesize(request.text ?: "")
+            } catch (e: Throwable) {
+                // JIKA AI GAGAL (misal model tidak cocok), KELUARKAN BUNYI BIP
+                ShortArray(22050) { 5000 } 
             }
 
             val pcmBytes = shortArrayToByteArray(pcmShort)
