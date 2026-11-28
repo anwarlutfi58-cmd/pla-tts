@@ -8,6 +8,7 @@ import com.k2fsa.sherpa.onnx.OfflineTtsConfig
 import com.k2fsa.sherpa.onnx.OfflineTtsModelConfig
 import com.k2fsa.sherpa.onnx.OfflineTtsVitsModelConfig
 import org.json.JSONObject
+import java.io.File
 import java.nio.ByteBuffer
 import java.nio.ByteOrder
 import kotlin.math.abs
@@ -29,10 +30,8 @@ class TtsEngine(private val context: Context) {
         val vm = VoiceManager(context)
         val directory = vm.voiceDirectory
 
-        if (!vm.modelFile.isFile ||
-            !vm.tokensFile.isFile ||
-            !FileExists(directory, "espeak-ng-data/phontab")
-        ) {
+        if (!vm.hasFiles(id)) {
+            Log.e("PLA_TTS", "File suara tidak lengkap")
             return false
         }
 
@@ -40,10 +39,7 @@ class TtsEngine(private val context: Context) {
             val configPath =
                 "${directory.absolutePath}/${VoiceCatalog.MODEL_FILE}.json"
 
-            val configJson = JSONObject(
-                java.io.File(configPath).readText()
-            )
-
+            val configJson = JSONObject(File(configPath).readText())
             val inference = configJson.optJSONObject("inference")
 
             val vits = OfflineTtsVitsModelConfig(
@@ -79,28 +75,12 @@ class TtsEngine(private val context: Context) {
             )
 
             nativeSampleRate = created.sampleRate()
-
-            val test = created.generate(
-                text = "Tes.",
-                sid = 0,
-                speed = 1.0f
-            )
-
-            require(test.samples.isNotEmpty()) {
-                "Model tidak menghasilkan sampel audio."
-            }
-
             tts = created
             loadedId = id
 
-            vm.markTested(
-                sampleRate = test.sampleRate,
-                sampleCount = test.samples.size
-            )
-
             Log.i(
                 "PLA_TTS",
-                "Model siap, sample rate $nativeSampleRate"
+                "Model dimuat, sample rate $nativeSampleRate"
             )
             true
         } catch (error: Throwable) {
@@ -109,11 +89,6 @@ class TtsEngine(private val context: Context) {
             false
         }
     }
-
-    private fun FileExists(
-        directory: java.io.File,
-        relative: String
-    ): Boolean = java.io.File(directory, relative).isFile
 
     @Synchronized
     fun synthesize(
@@ -138,7 +113,10 @@ class TtsEngine(private val context: Context) {
                 speed = safeSpeed
             )
 
-            if (audio.samples.isEmpty()) return false
+            if (audio.samples.isEmpty()) {
+                Log.e("PLA_TTS", "Model tidak menghasilkan sampel")
+                return false
+            }
 
             val samples = if (abs(safePitch - 1.0f) < 0.01f) {
                 audio.samples
@@ -157,6 +135,11 @@ class TtsEngine(private val context: Context) {
                 if (!emit(chunk)) return false
                 offset += length
             }
+
+            VoiceManager(context).markTested(
+                sampleRate = audio.sampleRate,
+                sampleCount = audio.samples.size
+            )
 
             true
         } catch (error: Throwable) {
