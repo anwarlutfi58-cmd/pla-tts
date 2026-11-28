@@ -3,6 +3,4 @@
     <color name="pla_primary">#1565C0</color>
     <color name="pla_primary_dark">#0D47A1</color>
     <color name="pla_accent">#FFC107</color>
-    <color name="pla_surface">#F5F5F5</color>
-    <color name="pla_active_green">#2E7D32</color>
 </resources>
