@@ -67,8 +67,6 @@ class TtsEngineService : TextToSpeechService() {
         country: String?,
         variant: String?
     ): Int {
-        // Jangan memuat model native di sini.
-        // Android dapat memanggil metode ini saat hanya memeriksa bahasa.
         return onIsLanguageAvailable(language, country, variant)
     }
 
@@ -116,7 +114,6 @@ class TtsEngineService : TextToSpeechService() {
     }
 
     override fun onLoadVoice(voiceName: String?): Int {
-        // Pemuatan berat dilakukan pada thread sintesis.
         return if (
             voiceName == VoiceCatalog.INDONESIA_ID && installed()
         ) {
