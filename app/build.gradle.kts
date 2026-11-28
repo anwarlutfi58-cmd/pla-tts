@@ -11,8 +11,11 @@ android {
         applicationId = "com.pla.tts"
         minSdk = 24
         targetSdk = 34
-        versionCode = 1
-        versionName = "0.3.0"
+        versionCode = 2
+        versionName = "1.0.0"
+        ndk {
+            abiFilters += listOf("arm64-v8a", "armeabi-v7a", "x86_64")
+        }
     }
     buildTypes {
         release {
@@ -28,6 +31,7 @@ android {
     androidResources { noCompress += listOf("onnx", "json") }
     packaging {
         resources.excludes += setOf("META-INF/*.kotlin_module")
+        jniLibs.useLegacyPackaging = true
     }
 }
 
@@ -36,5 +40,5 @@ dependencies {
     implementation("androidx.appcompat:appcompat:1.7.0")
     implementation("com.google.android.material:material:1.12.0")
     implementation("org.jetbrains.kotlinx:kotlinx-coroutines-android:1.8.0")
-    implementation("com.microsoft.onnxruntime:onnxruntime-android:1.18.0")
+    implementation("com.bihe0832.android:lib-sherpa-onnx:6.25.12")
 }
