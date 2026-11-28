@@ -23,7 +23,7 @@ class VoiceManager(private val context: Context) {
     val markerFile: File
         get() = File(voiceDirectory, "pla-ready.json")
 
-    fun isInstalled(id: String): Boolean {
+    fun hasFiles(id: String): Boolean {
         if (id != VoiceCatalog.INDONESIA_ID) return false
 
         val requiredData = listOf(
@@ -41,16 +41,19 @@ class VoiceManager(private val context: Context) {
             return false
         }
 
-        if (!requiredData.all {
-                File(espeakDirectory, it).isFile
-            }
-        ) {
-            return false
+        return requiredData.all {
+            File(espeakDirectory, it).isFile
         }
+    }
+
+    fun isInstalled(id: String): Boolean = hasFiles(id)
+
+    fun isTested(id: String): Boolean {
+        if (!hasFiles(id)) return false
 
         return runCatching {
             val marker = JSONObject(markerFile.readText())
-            marker.optString("voice") == VoiceCatalog.INDONESIA_ID &&
+            marker.optString("voice") == id &&
                 marker.optBoolean("tested")
         }.getOrDefault(false)
     }
