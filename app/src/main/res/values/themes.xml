@@ -1,6 +1,5 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <!-- Ubah parent menjadi Theme.MaterialComponents -->
     <style name="Theme.PlaTts" parent="Theme.MaterialComponents.DayNight.NoActionBar">
         <item name="colorPrimary">@color/pla_primary</item>
         <item name="colorPrimaryDark">@color/pla_primary_dark</item>
