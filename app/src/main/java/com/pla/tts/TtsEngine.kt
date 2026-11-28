@@ -29,6 +29,7 @@ class TtsEngine(private val ctx: Context) {
         val entry = VoiceCatalog.findById(id) ?: run { Log.e("TtsEngine", "voice not found: $id"); return false }
         if (!vm.isInstalled(id)) { Log.e("TtsEngine", "not installed: $id"); return false }
         return try {
+            val t0 = System.currentTimeMillis()
             env = OrtEnvironment.getEnvironment(); val d = vm.voiceDir(id)
             engineType = entry.engine; sr = entry.sampleRate
             if (entry.engine == EngineType.PIPER) {
@@ -39,17 +40,16 @@ class TtsEngine(private val ctx: Context) {
                 val inf = cfg.optJSONObject("inference")
                 if (inf != null) { noiseScale = inf.optDouble("noise_scale", 0.667).toFloat(); lengthScale = inf.optDouble("length_scale", 1.0).toFloat(); noiseW = inf.optDouble("noise_w", 0.8).toFloat() }
                 sr = cfg.optJSONObject("audio")?.optInt("sample_rate", 22050) ?: 22050
-                Log.i("TtsEngine", "PIPER loaded, ${map.size} phonemes, sr=$sr")
             } else {
                 val tok = HashMap<String, Int>()
                 File(d, "tokens.txt").readLines().forEach { l -> val p = l.trim().split(" "); if (p.size >= 2) tok[p[0]] = p[1].toIntOrNull() ?: 0 }
                 mmsTokens = tok
-                Log.i("TtsEngine", "MMS loaded, ${tok.size} tokens, sr=$sr")
             }
-            val modelFile = File(d, "model.onnx")
-            Log.i("TtsEngine", "loading ONNX: ${modelFile.absolutePath} (${modelFile.length()/1024/1024}MB)")
-            session = env!!.createSession(modelFile.absolutePath, OrtSession.SessionOptions().apply { setIntraOpNumThreads(2) })
-            loadedId = id; Log.i("TtsEngine", "session created OK"); true
+            val threads = Runtime.getRuntime().availableProcessors().coerceAtLeast(2).coerceAtMost(4)
+            session = env!!.createSession(File(d, "model.onnx").absolutePath, OrtSession.SessionOptions().apply { setIntraOpNumThreads(threads) })
+            loadedId = id
+            Log.i("TtsEngine", "loaded in ${System.currentTimeMillis()-t0}ms, threads=$threads, sr=$sr")
+            true
         } catch (t: Throwable) { Log.e("TtsEngine", "Load fail: ${t.message}", t); unload(); false }
     }
 
@@ -66,7 +66,7 @@ class TtsEngine(private val ctx: Context) {
                 if (sent.isBlank()) continue
                 val t0 = System.currentTimeMillis()
                 val pcm = if (engineType == EngineType.PIPER) synthPiper(s, sent) else synthMms(s, sent)
-                Log.i("TtsEngine", "synth '${sent.take(20)}' → ${pcm.size} samples in ${System.currentTimeMillis()-t0}ms")
+                Log.i("TtsEngine", "'${sent.take(30)}' → ${pcm.size} samples, ${System.currentTimeMillis()-t0}ms")
                 if (pcm.isNotEmpty()) { chunks.add(pcm); total += pcm.size }
             }
             if (chunks.isEmpty()) return ShortArray(0)
@@ -87,15 +87,13 @@ class TtsEngine(private val ctx: Context) {
             i++
         }
         piperMap["$"]?.firstOrNull()?.let { ids.add(it.toLong()) }
-        if (ids.size <= 2) { Log.w("TtsEngine", "too few ids: ${ids.size}"); return ShortArray(0) }
+        if (ids.size <= 2) return ShortArray(0)
         val len = ids.size.toLong()
         val iT = OnnxTensor.createTensor(env, LongBuffer.wrap(ids.toLongArray()), longArrayOf(1, len))
         val lT = OnnxTensor.createTensor(env, LongBuffer.wrap(longArrayOf(len)), longArrayOf(1))
         val sT = OnnxTensor.createTensor(env, FloatBuffer.wrap(floatArrayOf(noiseScale, lengthScale / settings.speed.coerceIn(0.5f, 2f), noiseW)), longArrayOf(3))
         val res = s.run(mapOf("input" to iT, "input_lengths" to lT, "scales" to sT))
-        val fa = extractFloat(res[0].value)
-        iT.close(); lT.close(); sT.close(); res.close()
-        return toShort(fa)
+        val fa = extractFloat(res[0].value); iT.close(); lT.close(); sT.close(); res.close(); return toShort(fa)
     }
 
     private fun synthMms(s: OrtSession, text: String): ShortArray {
@@ -112,7 +110,7 @@ class TtsEngine(private val ctx: Context) {
         val fa = extractFloat(res[0].value); xT.close(); xlT.close(); nsT.close(); lsT.close(); nwT.close(); res.close(); return toShort(fa)
     }
 
-    private fun extractFloat(out: Any?): FloatArray = when (out) { is Array<*> -> { val a = out[0]; if (a is FloatArray) a else (a as Array<*>)[0] as FloatArray }; is FloatArray -> out; else -> { Log.e("TtsEngine", "unexpected output: ${out?.javaClass}"); FloatArray(0) } }
+    private fun extractFloat(out: Any?): FloatArray = when (out) { is Array<*> -> { val a = out[0]; if (a is FloatArray) a else (a as Array<*>)[0] as FloatArray }; is FloatArray -> out; else -> FloatArray(0) }
     private fun toShort(fa: FloatArray) = ShortArray(fa.size) { (fa[it] * 32767f).toInt().coerceIn(-32768, 32767).toShort() }
     private fun applyVol(pcm: ShortArray, vol: Float): ShortArray { if (vol == 1f) return pcm; val v = vol.coerceIn(0f, 2f); return ShortArray(pcm.size) { (pcm[it] * v).toInt().coerceIn(-32768, 32767).toShort() } }
     private fun splitSentences(t: String): List<String> { val r = mutableListOf<String>(); val sb = StringBuilder(); for (c in t) { sb.append(c); if (c in ".!?\n") { val s = sb.toString().trim(); if (s.isNotEmpty()) r.add(s); sb.clear() } }; val rem = sb.toString().trim(); if (rem.isNotEmpty()) r.add(rem); return r.ifEmpty { listOf(t) } }
