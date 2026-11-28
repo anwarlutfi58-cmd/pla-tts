@@ -5,6 +5,8 @@ import android.content.Intent
 import android.graphics.Color
 import android.graphics.Typeface
 import android.os.Bundle
+import android.os.Handler
+import android.os.Looper
 import android.speech.tts.TextToSpeech
 import android.view.View
 import android.widget.LinearLayout
@@ -26,13 +28,16 @@ class MainActivity : AppCompatActivity() {
     private var job: Job? = null; private var tts: TextToSpeech? = null
 
     override fun onCreate(savedInstanceState: Bundle?) {
-        super.onCreate(savedInstanceState); setContentView(R.layout.activity_main)
+        super.onCreate(savedInstanceState)
+        setContentView(R.layout.activity_main)
         vm = VoiceManager(this); settings = PlaSettings(this)
         statusText = findViewById(R.id.statusText); progressBar = findViewById(R.id.progressBar)
         progressText = findViewById(R.id.progressText); catalogContainer = findViewById(R.id.catalogContainer)
         findViewById<MaterialButton>(R.id.btnOpenSettings).setOnClickListener { startActivity(Intent(this, SettingsActivity::class.java)) }
         findViewById<MaterialButton>(R.id.btnTest).setOnClickListener { testSpeak() }
-        tts = TextToSpeech(this) { if (it == TextToSpeech.SUCCESS) tts?.language = Locale("id", "ID") }
+        Handler(Looper.getMainLooper()).postDelayed({
+            try { tts = TextToSpeech(this) { if (it == TextToSpeech.SUCCESS) tts?.language = Locale("id", "ID") } } catch (_: Exception) {}
+        }, 1000)
         buildUi()
     }
 
@@ -73,9 +78,9 @@ class MainActivity : AppCompatActivity() {
     private fun testSpeak() {
         val id = settings.activeVoiceId
         if (id.isEmpty() || !vm.isInstalled(id)) { Toast.makeText(this, "Unduh dan aktifkan suara dulu!", Toast.LENGTH_SHORT).show(); return }
-        tts?.speak(getString(R.string.main_test_text), TextToSpeech.QUEUE_FLUSH, null, "test")
+        try { tts?.speak(getString(R.string.main_test_text), TextToSpeech.QUEUE_FLUSH, null, "test") } catch (_: Exception) { Toast.makeText(this, "TTS belum siap", Toast.LENGTH_SHORT).show() }
     }
 
     override fun onResume() { super.onResume(); buildUi() }
-    override fun onDestroy() { job?.cancel(); tts?.shutdown(); super.onDestroy() }
+    override fun onDestroy() { job?.cancel(); try { tts?.shutdown() } catch (_: Exception) {}; super.onDestroy() }
 }
