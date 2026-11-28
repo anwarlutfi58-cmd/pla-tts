@@ -2,6 +2,10 @@ package com.pla.tts
 
 import android.content.Context
 import android.util.Log
+import com.k2fsa.sherpa.onnx.OfflineTts
+import com.k2fsa.sherpa.onnx.OfflineTtsConfig
+import com.k2fsa.sherpa.onnx.OfflineTtsModelConfig
+import com.k2fsa.sherpa.onnx.OfflineTtsVitsModelConfig
 
 class SherpaTtsEngine(private val ctx: Context) {
     private var tts: OfflineTts?=null; private var loadedId:String?=null
