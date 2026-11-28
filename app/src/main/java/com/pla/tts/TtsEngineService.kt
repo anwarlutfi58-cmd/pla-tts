@@ -20,6 +20,7 @@ class TtsEngineService : TextToSpeechService() {
         super.onCreate()
         voices = VoiceManager(this)
         engine = TtsEngine(this)
+        Log.i("PLA_TTS", "Service TTS dibuat")
     }
 
     private fun installed(): Boolean =
@@ -66,18 +67,9 @@ class TtsEngineService : TextToSpeechService() {
         country: String?,
         variant: String?
     ): Int {
-        val availability =
-            onIsLanguageAvailable(language, country, variant)
-
-        if (availability < TextToSpeech.LANG_AVAILABLE) {
-            return availability
-        }
-
-        return if (engine.load(VoiceCatalog.INDONESIA_ID)) {
-            availability
-        } else {
-            TextToSpeech.LANG_MISSING_DATA
-        }
+        // Jangan memuat model native di sini.
+        // Android dapat memanggil metode ini saat hanya memeriksa bahasa.
+        return onIsLanguageAvailable(language, country, variant)
     }
 
     override fun onGetLanguage(): Array<String> =
@@ -124,9 +116,9 @@ class TtsEngineService : TextToSpeechService() {
     }
 
     override fun onLoadVoice(voiceName: String?): Int {
+        // Pemuatan berat dilakukan pada thread sintesis.
         return if (
-            voiceName == VoiceCatalog.INDONESIA_ID &&
-            engine.load(VoiceCatalog.INDONESIA_ID)
+            voiceName == VoiceCatalog.INDONESIA_ID && installed()
         ) {
             TextToSpeech.SUCCESS
         } else {
@@ -165,8 +157,14 @@ class TtsEngineService : TextToSpeechService() {
             return
         }
 
-        if (!engine.load(voiceId)) {
+        if (!voices.hasFiles(voiceId)) {
             callback.error(TextToSpeech.ERROR_NOT_INSTALLED_YET)
+            callback.done()
+            return
+        }
+
+        if (!engine.load(voiceId)) {
+            callback.error(TextToSpeech.ERROR_SYNTHESIS)
             callback.done()
             return
         }
@@ -204,9 +202,7 @@ class TtsEngineService : TextToSpeechService() {
             if (stopped) {
                 false
             } else {
-                val maximum = callback.maxBufferSize
-                    .coerceAtLeast(1)
-
+                val maximum = callback.maxBufferSize.coerceAtLeast(1)
                 var offset = 0
                 var accepted = true
 
