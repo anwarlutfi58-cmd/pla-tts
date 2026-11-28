@@ -1,31 +1,23 @@
 package com.pla.tts
 
-import android.content.res.AssetManager
+import android.content.Context
+import android.util.Log
 
-data class OfflineTtsVitsModelConfig(var model: String="", var lexicon: String="", var tokens: String="", var dataDir: String="", var dictDir: String="", var noiseScale: Float=0.667f, var noiseScaleW: Float=0.8f, var lengthScale: Float=1.0f)
-data class OfflineTtsModelConfig(var vits: OfflineTtsVitsModelConfig=OfflineTtsVitsModelConfig(), var numThreads: Int=2, var debug: Boolean=false, var provider: String="cpu")
-data class OfflineTtsConfig(var model: OfflineTtsModelConfig=OfflineTtsModelConfig(), var ruleFsts: String="", var ruleFars: String="", var maxNumSentences: Int=2, var silenceScale: Float=0.2f)
+class SherpaTtsEngine(private val ctx: Context) {
+    private var tts: OfflineTts?=null; private var loadedId:String?=null
+    private val settings=PlaSettings(ctx); private val normalizer=TextNormalizer(EmojiReader(ctx),settings); private val vm=VoiceManager(ctx)
 
-class GeneratedAudio(val samples: FloatArray, val sampleRate: Int) {
-    fun save(f: String): Boolean = saveImpl(f, samples, sampleRate)
-    private external fun saveImpl(f: String, s: FloatArray, sr: Int): Boolean
-}
+    @Synchronized fun loadVoice(id:String):Boolean{
+        if(loadedId==id&&tts!=null)return true;unload()
+        if(!vm.isVoiceInstalled(id)||!vm.isEspeakReady())return false
+        return try{tts=OfflineTts(config=OfflineTtsConfig(model=OfflineTtsModelConfig(vits=OfflineTtsVitsModelConfig(model=vm.getModelPath(id),tokens=vm.getTokensPath(id),dataDir=vm.espeakDir.absolutePath),numThreads=2),maxNumSentences=2));loadedId=id;true}catch(e:Throwable){Log.e("STE","load fail: ${e.message}");unload();false}
+    }
+    @Synchronized fun unload(){tts?.release();tts=null;loadedId=null}
+    fun isLoaded()=tts!=null
+    fun sampleRate()=tts?.sampleRate()?:22050
 
-class OfflineTts(assetManager: AssetManager?=null, var config: OfflineTtsConfig) {
-    private var ptr: Long = 0L
-    init { ptr = if (assetManager!=null) newFromAsset(assetManager,config) else newFromFile(config); require(ptr!=0L){"Gagal buat OfflineTts"} }
-    fun sampleRate(): Int = getSampleRate(ptr)
-    fun numSpeakers(): Int = getNumSpeakers(ptr)
-    fun generate(text: String, sid: Int=0, speed: Float=1.0f): GeneratedAudio = generateImpl(ptr,text,sid,speed)
-    fun generateWithCallback(text: String, sid: Int=0, speed: Float=1.0f, cb: (FloatArray)->Int): GeneratedAudio = generateWithCallbackImpl(ptr,text,sid,speed,cb)
-    fun release() { if(ptr!=0L){delete(ptr);ptr=0L} }
-    protected fun finalize() { release() }
-    private external fun newFromAsset(am: AssetManager, c: OfflineTtsConfig): Long
-    private external fun newFromFile(c: OfflineTtsConfig): Long
-    private external fun delete(p: Long)
-    private external fun getSampleRate(p: Long): Int
-    private external fun getNumSpeakers(p: Long): Int
-    private external fun generateImpl(p: Long, t: String, s: Int, sp: Float): GeneratedAudio
-    private external fun generateWithCallbackImpl(p: Long, t: String, s: Int, sp: Float, cb: (FloatArray)->Int): GeneratedAudio
-    companion object { init { System.loadLibrary("sherpa-onnx-jni") } }
+    fun synthesizeStreaming(text:String,onChunk:(FloatArray)->Boolean):Boolean{
+        val eng=tts?:return false;val norm=normalizer.normalize(text);if(norm.isBlank())return false
+        return try{eng.generateWithCallback(norm,0,settings.speed.coerceIn(0.5f,2.0f)){samples->val v=settings.volume;val shaped=if(v==1f)samples else FloatArray(samples.size){(samples[it]*v).coerceIn(-1f,1f)};if(onChunk(shaped))1 else 0};true}catch(e:Throwable){Log.e("STE","synth fail: ${e.message}");false}
+    }
 }
