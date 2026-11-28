@@ -4,7 +4,6 @@ import android.app.Activity
 import android.content.Intent
 import android.media.AudioAttributes
 import android.media.AudioManager
-import android.os.Build
 import android.os.Bundle
 import android.speech.tts.TextToSpeech
 import android.speech.tts.UtteranceProgressListener
@@ -109,13 +108,20 @@ class MainActivity : Activity() {
     private fun refreshStatus(message: String? = null) {
         val vm = VoiceManager(this)
         val installed = vm.isInstalled(VoiceCatalog.INDONESIA_ID)
+        val tested = vm.isTested(VoiceCatalog.INDONESIA_ID)
 
-        status.text = message ?: if (installed) {
-            "Suara Indonesia terpasang dan aktif.\n" +
-                "Tekan Tes Suara PLA TTS."
-        } else {
-            "Suara belum terpasang.\n" +
-                "Tekan Unduh & Aktifkan Suara Indonesia."
+        status.text = message ?: when {
+            tested ->
+                "Suara Indonesia terpasang dan sudah pernah berhasil.\n" +
+                    "Tekan Tes Suara PLA TTS."
+
+            installed ->
+                "Paket suara sudah terpasang.\n" +
+                    "Tekan Tes Suara PLA TTS untuk menjalankan tes pertama."
+
+            else ->
+                "Suara belum terpasang.\n" +
+                    "Tekan Unduh & Aktifkan Suara Indonesia."
         }
 
         downloadButton.isEnabled = !VoiceInstaller.running.get()
@@ -154,7 +160,7 @@ class MainActivity : Activity() {
                     PlaSettings(this).activeVoice = VoiceCatalog.INDONESIA_ID
                     refreshStatus(
                         "Paket lengkap terpasang.\n" +
-                            "Menyiapkan dan mengetes suara…"
+                            "Menjalankan tes suara pertama…"
                     )
                     speakTest()
                 }.onFailure { error ->
@@ -168,7 +174,7 @@ class MainActivity : Activity() {
     }
 
     private fun speakTest() {
-        if (!VoiceManager(this).isInstalled(VoiceCatalog.INDONESIA_ID)) {
+        if (!VoiceManager(this).hasFiles(VoiceCatalog.INDONESIA_ID)) {
             refreshStatus("Unduh suara terlebih dahulu.")
             return
         }
@@ -193,8 +199,8 @@ class MainActivity : Activity() {
                     if (initStatus != TextToSpeech.SUCCESS) {
                         speaking.set(false)
                         refreshStatus(
-                            "Mesin PLA TTS gagal dibuka. " +
-                                "Pastikan APK hasil build ini sudah terpasang."
+                            "Mesin PLA TTS gagal dibuka.\n" +
+                                "Pasang ulang APK hasil build terbaru."
                         )
                         return@runOnUiThread
                     }
@@ -220,8 +226,8 @@ class MainActivity : Activity() {
                                     speaking.set(false)
                                     if (!destroyed) {
                                         refreshStatus(
-                                            "Tes selesai. Jika terdengar, " +
-                                                "PLA TTS sudah bekerja."
+                                            "Tes selesai.\n" +
+                                                "Jika terdengar, PLA TTS sudah bekerja."
                                         )
                                     }
                                 }
