@@ -1,86 +1,334 @@
 package com.pla.tts
 
-import android.app.AlertDialog
+import android.app.Activity
 import android.content.Intent
-import android.graphics.Color
-import android.graphics.Typeface
+import android.media.AudioAttributes
+import android.media.AudioManager
+import android.os.Build
 import android.os.Bundle
-import android.os.Handler
-import android.os.Looper
 import android.speech.tts.TextToSpeech
-import android.view.View
+import android.speech.tts.UtteranceProgressListener
+import android.widget.Button
+import android.widget.EditText
 import android.widget.LinearLayout
 import android.widget.ProgressBar
+import android.widget.ScrollView
 import android.widget.TextView
 import android.widget.Toast
-import androidx.appcompat.app.AppCompatActivity
-import androidx.lifecycle.lifecycleScope
-import com.google.android.material.button.MaterialButton
-import com.google.android.material.card.MaterialCardView
-import kotlinx.coroutines.Job
-import kotlinx.coroutines.launch
 import java.util.Locale
+import java.util.concurrent.atomic.AtomicBoolean
 
-class MainActivity : AppCompatActivity() {
-    private lateinit var vm: VoiceManager; private lateinit var settings: PlaSettings
-    private lateinit var statusText: TextView; private lateinit var progressBar: ProgressBar
-    private lateinit var progressText: TextView; private lateinit var catalogContainer: LinearLayout
-    private var job: Job? = null; private var tts: TextToSpeech? = null
+class MainActivity : Activity() {
+    private lateinit var status: TextView
+    private lateinit var input: EditText
+    private lateinit var progress: ProgressBar
+    private lateinit var downloadButton: Button
+    private lateinit var testButton: Button
+    private lateinit var settingsButton: Button
+
+    private var tts: TextToSpeech? = null
+    private val speaking = AtomicBoolean(false)
+    private var destroyed = false
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        setContentView(R.layout.activity_main)
-        vm = VoiceManager(this); settings = PlaSettings(this)
-        statusText = findViewById(R.id.statusText); progressBar = findViewById(R.id.progressBar)
-        progressText = findViewById(R.id.progressText); catalogContainer = findViewById(R.id.catalogContainer)
-        findViewById<MaterialButton>(R.id.btnOpenSettings).setOnClickListener { startActivity(Intent(this, SettingsActivity::class.java)) }
-        findViewById<MaterialButton>(R.id.btnTest).setOnClickListener { testSpeak() }
-        Handler(Looper.getMainLooper()).postDelayed({
-            try { tts = TextToSpeech(this) { if (it == TextToSpeech.SUCCESS) tts?.language = Locale("id", "ID") } } catch (_: Exception) {}
-        }, 1000)
-        buildUi()
-    }
 
-    private fun buildUi() {
-        catalogContainer.removeAllViews(); val activeId = settings.activeVoiceId
-        for (v in VoiceCatalog.voices) {
-            val card = MaterialCardView(this).apply { layoutParams = LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply { bottomMargin = 12 }; radius = 12f; cardElevation = 4f; setContentPadding(24, 20, 24, 20) }
-            val inner = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; layoutParams = LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT) }
-            inner.addView(TextView(this).apply { text = v.displayName; textSize = 16f; setTextColor(Color.parseColor("#1565C0")); typeface = Typeface.DEFAULT_BOLD })
-            inner.addView(TextView(this).apply { text = "${v.language} • ${v.quality} • ${v.gender} • ~${v.sizeMb}MB • ${v.license}"; textSize = 11f; setTextColor(Color.GRAY) })
-            inner.addView(TextView(this).apply { text = v.description; textSize = 13f; setPadding(0, 8, 0, 8) })
-            val row = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
-            val inst = vm.isInstalled(v.id); val active = v.id == activeId && inst
-            if (active) row.addView(TextView(this).apply { text = "✓ AKTIF"; textSize = 13f; setTextColor(Color.parseColor("#2E7D32")); typeface = Typeface.DEFAULT_BOLD; setPadding(0, 8, 16, 0) })
-            if (!inst) { row.addView(MaterialButton(this).apply { text = "Unduh"; textSize = 13f; setOnClickListener { startDl(v.id) } }) }
-            else {
-                if (!active) row.addView(MaterialButton(this, null, com.google.android.material.R.attr.materialButtonOutlinedStyle).apply { text = "Aktifkan"; textSize = 13f; setOnClickListener { settings.activeVoiceId = v.id; Toast.makeText(this@MainActivity, "${v.displayName} aktif!", Toast.LENGTH_SHORT).show(); buildUi() } })
-                row.addView(MaterialButton(this, null, com.google.android.material.R.attr.materialButtonOutlinedStyle).apply { text = "Hapus"; textSize = 13f; setOnClickListener { AlertDialog.Builder(this@MainActivity).setMessage(R.string.main_delete_confirm).setPositiveButton(android.R.string.ok) { _, _ -> vm.deleteVoice(v.id); if (settings.activeVoiceId == v.id) settings.activeVoiceId = ""; buildUi() }.setNegativeButton(android.R.string.cancel, null).show() } })
+        val density = resources.displayMetrics.density
+        fun dp(value: Int): Int = (value * density).toInt()
+
+        val root = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(dp(20), dp(20), dp(20), dp(20))
+        }
+
+        val title = TextView(this).apply {
+            text = "PLA TTS — Bahasa Indonesia"
+            textSize = 24f
+        }
+
+        status = TextView(this).apply {
+            textSize = 16f
+            setPadding(0, dp(16), 0, dp(12))
+        }
+
+        progress = ProgressBar(
+            this,
+            null,
+            android.R.attr.progressBarStyleHorizontal
+        ).apply {
+            max = 100
+            isIndeterminate = false
+        }
+
+        downloadButton = Button(this).apply {
+            text = "Unduh & Aktifkan Suara Indonesia"
+            setOnClickListener { startDownload() }
+        }
+
+        input = EditText(this).apply {
+            hint = "Teks untuk dicoba"
+            setText("Halo, apa kabar? Ini suara Bahasa Indonesia dari PLA TTS.")
+            minLines = 3
+        }
+
+        testButton = Button(this).apply {
+            text = "Tes Suara PLA TTS"
+            setOnClickListener { speakTest() }
+        }
+
+        settingsButton = Button(this).apply {
+            text = "Buka Pengaturan TTS Android"
+            setOnClickListener {
+                try {
+                    startActivity(Intent("com.android.settings.TTS_SETTINGS"))
+                } catch (_: Exception) {
+                    startActivity(Intent(android.provider.Settings.ACTION_SETTINGS))
+                }
             }
-            inner.addView(row); card.addView(inner); catalogContainer.addView(card)
         }
-        updateStatus()
+
+        listOf(
+            title,
+            status,
+            progress,
+            downloadButton,
+            input,
+            testButton,
+            settingsButton
+        ).forEach { root.addView(it) }
+
+        setContentView(
+            ScrollView(this).apply {
+                addView(root)
+            }
+        )
+
+        refreshStatus()
     }
 
-    private fun updateStatus() {
-        val id = settings.activeVoiceId
-        statusText.text = if (id.isNotEmpty() && vm.isInstalled(id)) "Suara aktif: ${VoiceCatalog.findById(id)?.displayName ?: id}" else if (vm.installedVoices().isEmpty()) getString(R.string.main_no_voice) else "Ada ${vm.installedVoices().size} suara terpasang. Aktifkan salah satu."
-    }
+    private fun refreshStatus(message: String? = null) {
+        val vm = VoiceManager(this)
+        val installed = vm.isInstalled(VoiceCatalog.INDONESIA_ID)
 
-    private fun startDl(id: String) {
-        progressBar.visibility = View.VISIBLE; progressText.visibility = View.VISIBLE; progressBar.progress = 0
-        job = lifecycleScope.launch {
-            val ok = vm.download(id) { p -> runOnUiThread { progressBar.progress = p; progressText.text = getString(R.string.main_downloading, p) } }
-            runOnUiThread { progressBar.visibility = View.GONE; progressText.visibility = View.GONE; if (ok) { if (settings.activeVoiceId.isEmpty()) settings.activeVoiceId = id; Toast.makeText(this@MainActivity, R.string.main_download_success, Toast.LENGTH_LONG).show() } else Toast.makeText(this@MainActivity, getString(R.string.main_download_error, "Periksa koneksi"), Toast.LENGTH_LONG).show(); buildUi() }
+        status.text = message ?: if (installed) {
+            "Suara Indonesia terpasang dan aktif.\n" +
+                "Tekan Tes Suara PLA TTS."
+        } else {
+            "Suara belum terpasang.\n" +
+                "Tekan Unduh & Aktifkan Suara Indonesia."
         }
+
+        downloadButton.isEnabled = !VoiceInstaller.running.get()
+        testButton.isEnabled = installed &&
+            !VoiceInstaller.running.get() &&
+            !speaking.get()
     }
 
-    private fun testSpeak() {
-        val id = settings.activeVoiceId
-        if (id.isEmpty() || !vm.isInstalled(id)) { Toast.makeText(this, "Unduh dan aktifkan suara dulu!", Toast.LENGTH_SHORT).show(); return }
-        try { tts?.speak(getString(R.string.main_test_text), TextToSpeech.QUEUE_FLUSH, null, "test") } catch (_: Exception) { Toast.makeText(this, "TTS belum siap", Toast.LENGTH_SHORT).show() }
+    private fun startDownload() {
+        if (!VoiceInstaller.running.compareAndSet(false, true)) {
+            toast("Pengunduhan sedang berjalan.")
+            return
+        }
+
+        releaseTts()
+        progress.progress = 0
+        refreshStatus("Mengunduh paket suara lengkap…")
+
+        Thread {
+            val result = runCatching {
+                VoiceInstaller.install(this) { percent, label ->
+                    runOnUiThread {
+                        if (!destroyed) {
+                            progress.isIndeterminate = percent < 0
+                            if (percent >= 0) progress.progress = percent
+                            status.text = label
+                        }
+                    }
+                }
+            }
+
+            runOnUiThread {
+                VoiceInstaller.running.set(false)
+
+                result.onSuccess {
+                    PlaSettings(this).activeVoice = VoiceCatalog.INDONESIA_ID
+                    refreshStatus(
+                        "Paket lengkap terpasang.\n" +
+                            "Menyiapkan dan mengetes suara…"
+                    )
+                    speakTest()
+                }.onFailure { error ->
+                    refreshStatus(
+                        "Gagal memasang suara:\n" +
+                            (error.message ?: error.javaClass.simpleName)
+                    )
+                }
+            }
+        }.start()
     }
 
-    override fun onResume() { super.onResume(); buildUi() }
-    override fun onDestroy() { job?.cancel(); try { tts?.shutdown() } catch (_: Exception) {}; super.onDestroy() }
+    private fun speakTest() {
+        if (!VoiceManager(this).isInstalled(VoiceCatalog.INDONESIA_ID)) {
+            refreshStatus("Unduh suara terlebih dahulu.")
+            return
+        }
+
+        if (!speaking.compareAndSet(false, true)) {
+            toast("Tes suara sedang berjalan.")
+            return
+        }
+
+        releaseTts()
+        refreshStatus("Membuka mesin PLA TTS…")
+
+        val created = TextToSpeech(
+            applicationContext,
+            { initStatus ->
+                runOnUiThread {
+                    if (destroyed) {
+                        speaking.set(false)
+                        return@runOnUiThread
+                    }
+
+                    if (initStatus != TextToSpeech.SUCCESS) {
+                        speaking.set(false)
+                        refreshStatus(
+                            "Mesin PLA TTS gagal dibuka. " +
+                                "Pastikan APK hasil build ini sudah terpasang."
+                        )
+                        return@runOnUiThread
+                    }
+
+                    val engine = tts ?: run {
+                        speaking.set(false)
+                        refreshStatus("Objek TTS tidak tersedia.")
+                        return@runOnUiThread
+                    }
+
+                    engine.setOnUtteranceProgressListener(
+                        object : UtteranceProgressListener() {
+                            override fun onStart(utteranceId: String?) {
+                                runOnUiThread {
+                                    if (!destroyed) {
+                                        status.text = "Sedang berbunyi…"
+                                    }
+                                }
+                            }
+
+                            override fun onDone(utteranceId: String?) {
+                                runOnUiThread {
+                                    speaking.set(false)
+                                    if (!destroyed) {
+                                        refreshStatus(
+                                            "Tes selesai. Jika terdengar, " +
+                                                "PLA TTS sudah bekerja."
+                                        )
+                                    }
+                                }
+                            }
+
+                            @Deprecated("Required by Android API")
+                            override fun onError(utteranceId: String?) {
+                                fail("Sintesis gagal.")
+                            }
+
+                            override fun onError(
+                                utteranceId: String?,
+                                errorCode: Int
+                            ) {
+                                fail("Sintesis gagal, kode $errorCode.")
+                            }
+
+                            private fun fail(message: String) {
+                                runOnUiThread {
+                                    speaking.set(false)
+                                    if (!destroyed) refreshStatus(message)
+                                }
+                            }
+                        }
+                    )
+
+                    val languageResult = engine.setLanguage(
+                        Locale("id", "ID")
+                    )
+
+                    if (languageResult < TextToSpeech.LANG_AVAILABLE) {
+                        speaking.set(false)
+                        refreshStatus(
+                            "Bahasa Indonesia belum dapat dipilih, " +
+                                "kode $languageResult."
+                        )
+                        return@runOnUiThread
+                    }
+
+                    val selectedVoice = engine.voices?.firstOrNull {
+                        it.name == VoiceCatalog.INDONESIA_ID
+                    }
+
+                    if (selectedVoice != null) {
+                        engine.voice = selectedVoice
+                    }
+
+                    engine.setAudioAttributes(
+                        AudioAttributes.Builder()
+                            .setUsage(AudioAttributes.USAGE_MEDIA)
+                            .setContentType(
+                                AudioAttributes.CONTENT_TYPE_SPEECH
+                            )
+                            .build()
+                    )
+
+                    engine.setSpeechRate(1.0f)
+                    engine.setPitch(1.0f)
+
+                    val text = input.text.toString().trim().ifBlank {
+                        "Halo, ini tes suara PLA TTS."
+                    }
+
+                    val params = Bundle().apply {
+                        putFloat(TextToSpeech.Engine.KEY_PARAM_VOLUME, 1.0f)
+                        putInt(
+                            TextToSpeech.Engine.KEY_PARAM_STREAM,
+                            AudioManager.STREAM_MUSIC
+                        )
+                    }
+
+                    val queued = engine.speak(
+                        text,
+                        TextToSpeech.QUEUE_FLUSH,
+                        params,
+                        "pla-test-${System.currentTimeMillis()}"
+                    )
+
+                    if (queued != TextToSpeech.SUCCESS) {
+                        speaking.set(false)
+                        refreshStatus("Perintah bicara ditolak Android.")
+                    } else {
+                        status.text =
+                            "Memproses suara. Naikkan volume media bila perlu."
+                    }
+                }
+            },
+            packageName
+        )
+
+        tts = created
+    }
+
+    private fun releaseTts() {
+        tts?.stop()
+        tts?.shutdown()
+        tts = null
+    }
+
+    private fun toast(message: String) {
+        Toast.makeText(this, message, Toast.LENGTH_LONG).show()
+    }
+
+    override fun onDestroy() {
+        destroyed = true
+        speaking.set(false)
+        releaseTts()
+        super.onDestroy()
+    }
 }
