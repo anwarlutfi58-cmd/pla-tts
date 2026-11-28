@@ -7,146 +7,243 @@ import android.speech.tts.TextToSpeech
 import android.speech.tts.TextToSpeechService
 import android.speech.tts.Voice
 import android.util.Log
-import java.nio.ByteBuffer
-import java.nio.ByteOrder
 import java.util.Locale
 
 class TtsEngineService : TextToSpeechService() {
-    private var engine: TtsEngine? = null
-    private var vm: VoiceManager? = null
-    private var settings: PlaSettings? = null
-    @Volatile private var stopFlag = false
-    @Volatile private var initialized = false
+    private lateinit var engine: TtsEngine
+    private lateinit var voices: VoiceManager
 
-    private fun ensureInit() {
-        if (initialized) return
-        try {
-            vm = VoiceManager(this)
-            settings = PlaSettings(this)
-            engine = TtsEngine(this)
-            initialized = true
-            val id = settings?.activeVoiceId ?: ""
-            if (id.isNotEmpty() && vm?.isInstalled(id) == true) {
-                Thread { try { engine?.load(id); engine?.synthesize(" "); Log.i("PLA_TTS", "pre-warm done") } catch (_: Throwable) {} }.start()
-            }
-        } catch (e: Throwable) { Log.e("PLA_TTS", "init fail: ${e.message}") }
+    @Volatile
+    private var stopped = false
+
+    override fun onCreate() {
+        super.onCreate()
+        voices = VoiceManager(this)
+        engine = TtsEngine(this)
     }
 
-    override fun onCreate() { super.onCreate(); ensureInit() }
+    private fun installed(): Boolean =
+        voices.isInstalled(VoiceCatalog.INDONESIA_ID)
 
-    override fun onIsLanguageAvailable(l: String?, c: String?, v: String?): Int {
-        ensureInit()
-        val lang = l?.lowercase() ?: ""
+    private fun isIndonesian(language: String?): Boolean =
+        language.equals("ind", ignoreCase = true) ||
+            language.equals("id", ignoreCase = true)
+
+    override fun onIsLanguageAvailable(
+        language: String?,
+        country: String?,
+        variant: String?
+    ): Int {
+        if (!isIndonesian(language)) {
+            return TextToSpeech.LANG_NOT_SUPPORTED
+        }
+
+        if (!installed()) {
+            return TextToSpeech.LANG_MISSING_DATA
+        }
+
+        val requestedCountry = country.orEmpty()
+
         return when {
-            lang == "ind" || lang == "id" || lang == "in" -> TextToSpeech.LANG_COUNTRY_AVAILABLE
-            lang == "jav" || lang == "jv" -> TextToSpeech.LANG_COUNTRY_AVAILABLE
-            lang == "sun" || lang == "su" -> TextToSpeech.LANG_COUNTRY_AVAILABLE
-            lang == "eng" || lang == "en" -> TextToSpeech.LANG_AVAILABLE
+            requestedCountry.isEmpty() ->
+                TextToSpeech.LANG_AVAILABLE
+
+            requestedCountry.equals("ID", true) ||
+                requestedCountry.equals("IDN", true) -> {
+                if (variant.isNullOrEmpty()) {
+                    TextToSpeech.LANG_COUNTRY_AVAILABLE
+                } else {
+                    TextToSpeech.LANG_NOT_SUPPORTED
+                }
+            }
+
             else -> TextToSpeech.LANG_NOT_SUPPORTED
         }
     }
 
+    override fun onLoadLanguage(
+        language: String?,
+        country: String?,
+        variant: String?
+    ): Int {
+        val availability =
+            onIsLanguageAvailable(language, country, variant)
+
+        if (availability < TextToSpeech.LANG_AVAILABLE) {
+            return availability
+        }
+
+        return if (engine.load(VoiceCatalog.INDONESIA_ID)) {
+            availability
+        } else {
+            TextToSpeech.LANG_MISSING_DATA
+        }
+    }
+
+    override fun onGetLanguage(): Array<String> =
+        arrayOf("ind", "IDN", "")
+
     override fun onGetVoices(): MutableList<Voice> {
-        ensureInit()
-        val voices = mutableListOf<Voice>()
-        val installed = vm?.installedVoices() ?: emptyList()
-        for (entry in installed) {
-            val locale = when (entry.langCode) {
-                "ind" -> Locale("id", "ID")
-                "jav" -> Locale("jv", "")
-                "sun" -> Locale("su", "")
-                else -> Locale("en", "US")
-            }
-            val quality = when {
-                entry.quality.contains("High", ignoreCase = true) -> Voice.QUALITY_HIGH
-                entry.quality.contains("Low", ignoreCase = true) -> Voice.QUALITY_LOW
-                else -> Voice.QUALITY_NORMAL
-            }
-            voices.add(Voice(entry.id, locale, quality, Voice.LATENCY_NORMAL, false, emptySet()))
-        }
-        if (voices.isEmpty()) {
-            voices.add(Voice("default", Locale("id", "ID"), Voice.QUALITY_NORMAL, Voice.LATENCY_NORMAL, false, emptySet()))
-        }
-        return voices
+        if (!installed()) return mutableListOf()
+
+        return mutableListOf(
+            Voice(
+                VoiceCatalog.INDONESIA_ID,
+                Locale("id", "ID"),
+                Voice.QUALITY_HIGH,
+                Voice.LATENCY_NORMAL,
+                false,
+                setOf(TextToSpeech.Engine.KEY_FEATURE_EMBEDDED_SYNTHESIS)
+            )
+        )
     }
 
-    override fun onGetDefaultVoiceNameFor(lang: String?, country: String?, variant: String?): String? {
-        ensureInit()
-        val l = lang?.lowercase() ?: ""
-        val installed = vm?.installedVoices() ?: emptyList()
-        val match = installed.find { 
-            when (l) {
-                "ind", "id", "in" -> it.langCode == "ind"
-                "jav", "jv" -> it.langCode == "jav"
-                "sun", "su" -> it.langCode == "sun"
-                else -> it.langCode == "ind"
-            }
+    override fun onGetDefaultVoiceNameFor(
+        language: String?,
+        country: String?,
+        variant: String?
+    ): String? {
+        return if (
+            onIsLanguageAvailable(language, country, variant) >=
+            TextToSpeech.LANG_AVAILABLE
+        ) {
+            VoiceCatalog.INDONESIA_ID
+        } else {
+            null
         }
-        return match?.id ?: installed.firstOrNull()?.id
     }
 
-    override fun onGetLanguage(): Array<String> {
-        ensureInit()
-        val id = settings?.activeVoiceId ?: ""
-        val entry = VoiceCatalog.findById(id)
-        val lang = entry?.langCode ?: "ind"
-        val country = if (lang == "ind") "IDN" else ""
-        return arrayOf(lang, country, "")
+    override fun onIsValidVoiceName(voiceName: String?): Int {
+        return if (
+            voiceName == VoiceCatalog.INDONESIA_ID && installed()
+        ) {
+            TextToSpeech.SUCCESS
+        } else {
+            TextToSpeech.ERROR
+        }
     }
 
-    override fun onLoadLanguage(l: String?, c: String?, v: String?): Int {
-        ensureInit()
-        val lang = l?.lowercase() ?: ""
-        val installed = vm?.installedVoices() ?: emptyList()
-        val match = installed.find {
-            when (lang) {
-                "ind", "id", "in" -> it.langCode == "ind"
-                "jav", "jv" -> it.langCode == "jav"
-                "sun", "su" -> it.langCode == "sun"
-                "eng", "en" -> it.langCode == "eng" || it.engine == EngineType.PIPER
-                else -> it.id == settings?.activeVoiceId
-            }
+    override fun onLoadVoice(voiceName: String?): Int {
+        return if (
+            voiceName == VoiceCatalog.INDONESIA_ID &&
+            engine.load(VoiceCatalog.INDONESIA_ID)
+        ) {
+            TextToSpeech.SUCCESS
+        } else {
+            TextToSpeech.ERROR
         }
-        val loadId = match?.id ?: settings?.activeVoiceId ?: ""
-        if (loadId.isNotEmpty() && vm?.isInstalled(loadId) == true && engine?.isLoaded() != true) {
-            engine?.load(loadId)
-        }
-        return onIsLanguageAvailable(l, c, v)
     }
 
-    override fun onStop() { stopFlag = true }
+    override fun onStop() {
+        stopped = true
+    }
 
-    override fun onSynthesizeText(request: SynthesisRequest?, callback: SynthesisCallback?) {
+    override fun onSynthesizeText(
+        request: SynthesisRequest?,
+        callback: SynthesisCallback?
+    ) {
         if (request == null || callback == null) return
-        ensureInit()
-        stopFlag = false
-        try {
-            val lang = request.language?.lowercase() ?: ""
-            val installed = vm?.installedVoices() ?: emptyList()
-            val match = installed.find {
-                when (lang) {
-                    "ind", "id", "in" -> it.langCode == "ind"
-                    "jav", "jv" -> it.langCode == "jav"
-                    "sun", "su" -> it.langCode == "sun"
-                    "eng", "en" -> it.langCode == "eng" || it.engine == EngineType.PIPER
-                    else -> it.id == settings?.activeVoiceId
-                }
-            }
-            val id = match?.id ?: settings?.activeVoiceId ?: ""
-            if (id.isEmpty() || vm?.isInstalled(id) != true) { callback.error(); return }
-            val eng = engine ?: run { callback.error(); return }
-            if (!eng.isLoaded()) eng.load(id)
-            if (!eng.isLoaded()) { callback.error(); return }
-            val sr = eng.sampleRate(); val maxBuf = callback.maxBufferSize
-            callback.start(sr, AudioFormat.ENCODING_PCM_16BIT, 1)
-            val pcm = eng.synthesize(request.text ?: "")
-            if (pcm.isEmpty()) { callback.done(); return }
-            val bytes = shortToByte(pcm); var off = 0
-            while (off < bytes.size) { if (stopFlag) { callback.error(); return }; val n = minOf(maxBuf, bytes.size - off); callback.audioAvailable(bytes, off, n); off += n }
+
+        stopped = false
+
+        val text = request.charSequenceText?.toString().orEmpty()
+
+        if (text.isBlank()) {
             callback.done()
-        } catch (t: Throwable) { Log.e("PLA_TTS", "synth error: ${t.message}"); try { callback.error() } catch (_: Throwable) {} }
+            return
+        }
+
+        val requestedVoice = request.voiceName
+        val voiceId = if (
+            requestedVoice.isNullOrEmpty() ||
+            requestedVoice == VoiceCatalog.INDONESIA_ID
+        ) {
+            VoiceCatalog.INDONESIA_ID
+        } else {
+            callback.error(TextToSpeech.ERROR_INVALID_REQUEST)
+            callback.done()
+            return
+        }
+
+        if (!engine.load(voiceId)) {
+            callback.error(TextToSpeech.ERROR_NOT_INSTALLED_YET)
+            callback.done()
+            return
+        }
+
+        val started = callback.start(
+            engine.sampleRate(),
+            AudioFormat.ENCODING_PCM_16BIT,
+            1
+        )
+
+        if (started != TextToSpeech.SUCCESS) {
+            callback.error(TextToSpeech.ERROR_OUTPUT)
+            callback.done()
+            return
+        }
+
+        val systemRate = request.speechRate
+            .takeIf { it > 0 }
+            ?.div(100.0f)
+            ?: 1.0f
+
+        val systemPitch = request.pitch
+            .takeIf { it > 0 }
+            ?.div(100.0f)
+            ?: 1.0f
+
+        var outputFailed = false
+
+        val success = engine.synthesize(
+            id = voiceId,
+            text = text,
+            speechRate = systemRate,
+            pitch = systemPitch
+        ) { chunk ->
+            if (stopped) {
+                false
+            } else {
+                val maximum = callback.maxBufferSize
+                    .coerceAtLeast(1)
+
+                var offset = 0
+                var accepted = true
+
+                while (offset < chunk.size && accepted) {
+                    val count = minOf(maximum, chunk.size - offset)
+                    val result = callback.audioAvailable(
+                        chunk,
+                        offset,
+                        count
+                    )
+
+                    accepted = result == TextToSpeech.SUCCESS
+                    offset += count
+                }
+
+                if (!accepted) outputFailed = true
+                accepted
+            }
+        }
+
+        when {
+            stopped -> callback.error(TextToSpeech.STOPPED)
+            outputFailed -> callback.error(TextToSpeech.ERROR_OUTPUT)
+            !success -> callback.error(TextToSpeech.ERROR_SYNTHESIS)
+        }
+
+        Log.i(
+            "PLA_TTS",
+            "Synthesis success=$success stopped=$stopped " +
+                "outputFailed=$outputFailed"
+        )
+
+        callback.done()
     }
 
-    private fun shortToByte(s: ShortArray): ByteArray { val b = ByteArray(s.size * 2); val buf = ByteBuffer.wrap(b).order(ByteOrder.LITTLE_ENDIAN); for (v in s) buf.putShort(v); return b }
-    override fun onDestroy() { try { engine?.unload() } catch (_: Throwable) {}; super.onDestroy() }
+    override fun onDestroy() {
+        engine.unload()
+        super.onDestroy()
+    }
 }
