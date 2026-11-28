@@ -1,32 +1,29 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string name="app_name">PLA TTS</string>
-    <string name="settings_title">Pengaturan PLA TTS</string>
+    <string name="settings_title">Pengaturan Suara</string>
     <string name="settings_emoji">Bacakan emoji</string>
-    <string name="settings_punct">Bacakan tanda baca (koma, titik)</string>
-    <string name="settings_cache">Gunakan cache (lebih cepat, cocok TikTok)</string>
+    <string name="settings_punct">Bacakan tanda baca</string>
     <string name="settings_save">Simpan</string>
-    <string name="settings_reset">Reset ke Default</string>
-    <string name="settings_placeholder">Pengaturan</string>
+    <string name="settings_reset">Reset Default</string>
 
-    <!-- Layar unduh model -->
     <string name="main_title">PLA TTS</string>
-    <string name="main_subtitle">Mesin suara Bahasa Indonesia offline</string>
-    <string name="main_status_missing">Model suara belum terpasang.</string>
-    <string name="main_status_ready">Model suara siap digunakan.</string>
-    <string name="main_btn_download">Unduh Model Suara (sekitar 60 MB)</string>
-    <string name="main_btn_cancel">Batal</string>
-    <string name="main_btn_open_settings">Buka Pengaturan</string>
-    <string name="main_btn_redownload">Unduh Ulang Model</string>
-    <string name="main_btn_delete">Hapus Model</string>
-    <string name="main_custom_url_label">URL kustom (opsional, isi kalau unduhan otomatis gagal)</string>
-    <string name="main_custom_url_hint">https://…/model.onnx</string>
-    <string name="main_btn_download_custom">Unduh dari URL Kustom</string>
-    <string name="main_downloading">Mengunduh… %1$d%% (%2$s dari %3$s)</string>
-    <string name="main_download_speed">Kecepatan: %1$s/detik</string>
-    <string name="main_download_success">Unduhan selesai. Model siap.</string>
-    <string name="main_download_cancelled">Unduhan dibatalkan.</string>
+    <string name="main_subtitle">Mesin suara neural offline — Bahasa Indonesia</string>
+    <string name="main_catalog_title">Katalog Suara</string>
+    <string name="main_btn_download">Unduh</string>
+    <string name="main_btn_delete">Hapus</string>
+    <string name="main_btn_activate">Aktifkan</string>
+    <string name="main_btn_open_settings">Pengaturan Suara</string>
+    <string name="main_btn_test">Tes Suara</string>
+    <string name="main_status_active">AKTIF</string>
+    <string name="main_status_installed">Terpasang</string>
+    <string name="main_status_not_installed">Belum terpasang</string>
+    <string name="main_downloading">Mengunduh… %1$d%%</string>
+    <string name="main_download_success">Suara siap digunakan!</string>
     <string name="main_download_error">Gagal: %1$s</string>
-    <string name="main_model_size">Ukuran terpasang: %1$s</string>
-    <string name="main_delete_confirm">Hapus model suara dari perangkat?</string>
+    <string name="main_delete_confirm">Hapus suara ini dari perangkat?</string>
+    <string name="main_espeak_needed">Data fonem belum ada. Unduh suara pertama untuk memulai.</string>
+    <string name="main_no_voice">Belum ada suara terpasang. Unduh salah satu di bawah.</string>
+    <string name="main_test_text">Halo, selamat datang di PLA TTS. Saya adalah mesin suara bahasa Indonesia yang berjalan sepenuhnya offline di perangkat Anda.</string>
+    <string name="main_jv_su_note">Catatan: Model bahasa Jawa dan Sunda belum tersedia di proyek open-source Piper. Akan ditambahkan jika sudah rilis.</string>
 </resources>
