@@ -11,8 +11,8 @@ android {
         applicationId = "com.pla.tts"
         minSdk = 24
         targetSdk = 34
-        versionCode = 32
-        versionName = "3.0.2"
+        versionCode = 33
+        versionName = "3.0.3"
     }
 
     buildTypes {
@@ -43,7 +43,7 @@ android {
 
 dependencies {
     implementation(
-        files("libs/sherpa-onnx-1.13.8.aar")
+        files("libs/sherpa-onnx-static-1.13.8.aar")
     )
 
     implementation(
