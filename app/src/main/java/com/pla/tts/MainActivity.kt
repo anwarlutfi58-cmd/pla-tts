@@ -59,25 +59,20 @@ class MainActivity : AppCompatActivity() {
 
     private fun updateStatus() {
         val id = settings.activeVoiceId
-        statusText.text = if (id.isNotEmpty() && vm.isInstalled(id)) "Suara aktif: ${VoiceCatalog.findById(id)?.displayName ?: id}"
-        else if (vm.installedVoices().isEmpty()) getString(R.string.main_no_voice)
-        else "Ada ${vm.installedVoices().size} suara terpasang. Aktifkan salah satu."
+        statusText.text = if (id.isNotEmpty() && vm.isInstalled(id)) "Suara aktif: ${VoiceCatalog.findById(id)?.displayName ?: id}" else if (vm.installedVoices().isEmpty()) getString(R.string.main_no_voice) else "Ada ${vm.installedVoices().size} suara terpasang. Aktifkan salah satu."
     }
 
     private fun startDl(id: String) {
         progressBar.visibility = View.VISIBLE; progressText.visibility = View.VISIBLE; progressBar.progress = 0
         job = lifecycleScope.launch {
             val ok = vm.download(id) { p -> runOnUiThread { progressBar.progress = p; progressText.text = getString(R.string.main_downloading, p) } }
-            runOnUiThread { progressBar.visibility = View.GONE; progressText.visibility = View.GONE
-                if (ok) { if (settings.activeVoiceId.isEmpty()) settings.activeVoiceId = id; Toast.makeText(this@MainActivity, R.string.main_download_success, Toast.LENGTH_LONG).show() }
-                else Toast.makeText(this@MainActivity, getString(R.string.main_download_error, "Periksa koneksi"), Toast.LENGTH_LONG).show()
-                buildUi() }
+            runOnUiThread { progressBar.visibility = View.GONE; progressText.visibility = View.GONE; if (ok) { if (settings.activeVoiceId.isEmpty()) settings.activeVoiceId = id; Toast.makeText(this@MainActivity, R.string.main_download_success, Toast.LENGTH_LONG).show() } else Toast.makeText(this@MainActivity, getString(R.string.main_download_error, "Periksa koneksi"), Toast.LENGTH_LONG).show(); buildUi() }
         }
     }
 
     private fun testSpeak() {
         val id = settings.activeVoiceId
-        if (id.isEmpty() || !vm.isInstalled(id)) { Toast.makeText(this, "Unduh & aktifkan suara dulu!", Toast.LENGTH_SHORT).show(); return }
+        if (id.isEmpty() || !vm.isInstalled(id)) { Toast.makeText(this, "Unduh dan aktifkan suara dulu!", Toast.LENGTH_SHORT).show(); return }
         tts?.speak(getString(R.string.main_test_text), TextToSpeech.QUEUE_FLUSH, null, "test")
     }
 
