@@ -24,6 +24,11 @@
             </intent-filter>
         </activity>
 
+        <activity
+            android:name=".SettingsActivity"
+            android:exported="false"
+            android:label="@string/settings_title" />
+
         <service
             android:name=".TtsEngineService"
             android:exported="true"
@@ -37,5 +42,6 @@
                 android:name="android.speech.tts.engine.META_DATA"
                 android:resource="@xml/tts_engine" />
         </service>
+
     </application>
 </manifest>
