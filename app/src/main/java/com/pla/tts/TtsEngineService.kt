@@ -11,78 +11,113 @@ import java.nio.ByteOrder
 
 class TtsEngineService : TextToSpeechService() {
 
-    private var pipeline: SpeakerPipeline? = null
+    private lateinit var engine: SherpaTtsEngine
+    private lateinit var vm: VoiceManager
+    private lateinit var settings: PlaSettings
     @Volatile private var stopFlag = false
-
-    private fun getPipeline(): SpeakerPipeline {
-        if (pipeline == null) {
-            pipeline = SpeakerPipeline(this)
-        }
-        return pipeline!!
-    }
 
     override fun onCreate() {
         super.onCreate()
-        // Sengaja dikosongkan agar Android tidak crash saat memuat aplikasi
+        vm = VoiceManager(this)
+        settings = PlaSettings(this)
+        engine = SherpaTtsEngine(this)
     }
 
-    // MEMAKSA ANDROID MENAMPILKAN SEMUA BAHASA
-    override fun onIsLanguageAvailable(l: String?, c: String?, v: String?): Int {
-        return TextToSpeech.LANG_AVAILABLE
+    override fun onIsLanguageAvailable(lang: String?, country: String?, variant: String?): Int {
+        val l = lang?.lowercase() ?: ""
+        return when {
+            l == "ind" || l == "id" || l == "in" -> TextToSpeech.LANG_COUNTRY_AVAILABLE
+            l == "eng" || l == "en" -> TextToSpeech.LANG_AVAILABLE
+            else -> TextToSpeech.LANG_NOT_SUPPORTED
+        }
     }
 
-    override fun onGetLanguage(): Array<String> {
-        return arrayOf("eng", "USA", "")
+    override fun onGetLanguage(): Array<String> = arrayOf("ind", "IDN", "")
+
+    override fun onLoadLanguage(lang: String?, country: String?, variant: String?): Int {
+        val activeId = settings.activeVoiceId
+        if (activeId.isNotEmpty() && vm.isVoiceInstalled(activeId)) {
+            engine.loadVoice(activeId)
+        }
+        return onIsLanguageAvailable(lang, country, variant)
     }
 
-    override fun onLoadLanguage(l: String?, c: String?, v: String?): Int {
-        return TextToSpeech.LANG_AVAILABLE
-    }
-
-    override fun onStop() { 
-        stopFlag = true 
-    }
+    override fun onStop() { stopFlag = true }
 
     override fun onSynthesizeText(request: SynthesisRequest?, callback: SynthesisCallback?) {
         if (request == null || callback == null) return
-        
         stopFlag = false
+
+        val activeId = settings.activeVoiceId
+        if (activeId.isEmpty() || !vm.isVoiceInstalled(activeId)) {
+            callback.error()
+            return
+        }
+
+        if (!engine.isLoaded()) {
+            if (!engine.loadVoice(activeId)) { callback.error(); return }
+        }
+
+        val sr = engine.sampleRate()
+        val maxBuf = callback.maxBufferSize
+        callback.start(sr, AudioFormat.ENCODING_PCM_16BIT, 1)
+
         try {
-            val sampleRate = 22050 
-            callback.start(sampleRate, AudioFormat.ENCODING_PCM_16BIT, 1)
+            val text = request.text ?: ""
+            val sentences = splitSentences(text)
 
-            // Memanggil mesin AI
-            val pcmShort = try {
-                getPipeline().synthesize(request.text ?: "")
-            } catch (e: Throwable) {
-                Log.e("PLA_TTS", "AI Error: ${e.message}")
-                ShortArray(0)
-            }
+            for (sentence in sentences) {
+                if (stopFlag) { callback.error(); return }
+                if (sentence.isBlank()) continue
 
-            val pcmBytes = shortArrayToByteArray(pcmShort)
-
-            val chunk = sampleRate * 200 / 1000 * 2
-            var offset = 0
-            while (offset < pcmBytes.size) {
-                if (stopFlag) { 
-                    callback.error()
-                    return 
+                engine.synthesizeStreaming(sentence) { chunk ->
+                    if (stopFlag) return@synthesizeStreaming false
+                    val pcmBytes = floatToPcm16(chunk)
+                    var offset = 0
+                    while (offset < pcmBytes.size) {
+                        if (stopFlag) return@synthesizeStreaming false
+                        val n = minOf(maxBuf, pcmBytes.size - offset)
+                        callback.audioAvailable(pcmBytes, offset, n)
+                        offset += n
+                    }
+                    true
                 }
-                val n = minOf(chunk, pcmBytes.size - offset)
-                callback.audioAvailable(pcmBytes, offset, n)
-                offset += n
             }
-
             callback.done()
-        } catch (t: Throwable) {
+        } catch (e: Throwable) {
+            Log.e("PLA_TTS", "Synthesis error: ${e.message}")
             callback.error()
         }
     }
 
-    private fun shortArrayToByteArray(shorts: ShortArray): ByteArray {
-        val bytes = ByteArray(shorts.size * 2)
-        val buffer = ByteBuffer.wrap(bytes).order(ByteOrder.LITTLE_ENDIAN)
-        for (s in shorts) buffer.putShort(s)
+    private fun splitSentences(text: String): List<String> {
+        val result = mutableListOf<String>()
+        val sb = StringBuilder()
+        for (ch in text) {
+            sb.append(ch)
+            if (ch == '.' || ch == '!' || ch == '?' || ch == '\n') {
+                val s = sb.toString().trim()
+                if (s.isNotEmpty()) result.add(s)
+                sb.clear()
+            }
+        }
+        val remaining = sb.toString().trim()
+        if (remaining.isNotEmpty()) result.add(remaining)
+        return result.ifEmpty { listOf(text) }
+    }
+
+    private fun floatToPcm16(samples: FloatArray): ByteArray {
+        val bytes = ByteArray(samples.size * 2)
+        val buf = ByteBuffer.wrap(bytes).order(ByteOrder.LITTLE_ENDIAN)
+        for (s in samples) {
+            val v = (s * 32767f).toInt().coerceIn(-32768, 32767)
+            buf.putShort(v.toShort())
+        }
         return bytes
+    }
+
+    override fun onDestroy() {
+        engine.unload()
+        super.onDestroy()
     }
 }
