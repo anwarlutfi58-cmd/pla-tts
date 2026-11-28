@@ -4,8 +4,7 @@ import android.content.Context
 import android.content.SharedPreferences
 
 class PlaSettings(ctx: Context) {
-    private val prefs: SharedPreferences =
-        ctx.getSharedPreferences("pla_tts", Context.MODE_PRIVATE)
+    private val prefs: SharedPreferences = ctx.getSharedPreferences("pla_tts", Context.MODE_PRIVATE)
 
     var speed: Float
         get() = prefs.getFloat("speed", 1.0f)
@@ -27,11 +26,7 @@ class PlaSettings(ctx: Context) {
         get() = prefs.getBoolean("read_punct", false)
         set(v) = prefs.edit().putBoolean("read_punct", v).apply()
 
-    var style: String
-        get() = prefs.getString("style", "netral") ?: "netral"
-        set(v) = prefs.edit().putString("style", v).apply()
-
-    var useCache: Boolean
-        get() = prefs.getBoolean("use_cache", true)
-        set(v) = prefs.edit().putBoolean("use_cache", v).apply()
+    var activeVoiceId: String
+        get() = prefs.getString("active_voice", "") ?: ""
+        set(v) = prefs.edit().putString("active_voice", v).apply()
 }
