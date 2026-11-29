@@ -23,7 +23,6 @@ class TtsEngineService : TextToSpeechService() {
             voices = VoiceManager(this)
             engine = TtsEngine(this)
             writeDiag("Service dibuat OK")
-            Log.i(TAG, "Service TTS dibuat")
         } catch (e: Throwable) {
             writeDiag("Service onCreate GAGAL: ${e.message}")
             Log.e(TAG, "Service onCreate gagal", e)
@@ -34,14 +33,16 @@ class TtsEngineService : TextToSpeechService() {
         return try {
             voices?.isInstalled(VoiceCatalog.INDONESIA_ID) == true
         } catch (e: Throwable) {
-            writeDiag("installed() error: ${e.message}")
             false
         }
     }
 
-    private fun isIndonesian(language: String?): Boolean =
-        language.equals("ind", ignoreCase = true) ||
-            language.equals("id", ignoreCase = true)
+    private fun isIndonesian(language: String?): Boolean {
+        if (language.isNullOrEmpty()) return false
+        val lang = language.lowercase().trim()
+        return lang == "ind" || lang == "id" || lang == "in" ||
+            lang == "id-id" || lang == "in-id" || lang == "ind-idn"
+    }
 
     override fun onIsLanguageAvailable(
         language: String?,
@@ -63,9 +64,9 @@ class TtsEngineService : TextToSpeechService() {
             requestedCountry.equals("ID", true) ||
                 requestedCountry.equals("IDN", true) -> {
                 if (variant.isNullOrEmpty()) TextToSpeech.LANG_COUNTRY_AVAILABLE
-                else TextToSpeech.LANG_NOT_SUPPORTED
+                else TextToSpeech.LANG_COUNTRY_VAR_AVAILABLE
             }
-            else -> TextToSpeech.LANG_NOT_SUPPORTED
+            else -> TextToSpeech.LANG_AVAILABLE
         }
     }
 
@@ -102,12 +103,21 @@ class TtsEngineService : TextToSpeechService() {
     }
 
     override fun onIsValidVoiceName(voiceName: String?): Int {
-        return if (voiceName == VoiceCatalog.INDONESIA_ID && installed())
-            TextToSpeech.SUCCESS else TextToSpeech.ERROR
+        if (voiceName.isNullOrEmpty()) return TextToSpeech.ERROR
+        if (!installed()) return TextToSpeech.ERROR
+        // Terima nama voice kita ATAU tag locale Indonesia
+        val name = voiceName.lowercase()
+        return if (name == VoiceCatalog.INDONESIA_ID ||
+            name == "id-id" || name == "in-id" ||
+            name == "ind-idn" || name.startsWith("id")) {
+            TextToSpeech.SUCCESS
+        } else {
+            TextToSpeech.ERROR
+        }
     }
 
     override fun onLoadVoice(voiceName: String?): Int {
-        return if (voiceName == VoiceCatalog.INDONESIA_ID && installed())
+        return if (onIsValidVoiceName(voiceName) == TextToSpeech.SUCCESS)
             TextToSpeech.SUCCESS else TextToSpeech.ERROR
     }
 
@@ -130,19 +140,11 @@ class TtsEngineService : TextToSpeechService() {
                 return
             }
 
-            writeDiag("Synthesize: '${text.take(40)}'")
+            writeDiag("Synthesize: '${text.take(40)}' lang=${request.language}")
 
-            val requestedVoice = request.voiceName
-            val voiceId = if (requestedVoice.isNullOrEmpty() || requestedVoice == VoiceCatalog.INDONESIA_ID) {
-                VoiceCatalog.INDONESIA_ID
-            } else {
-                callback.error(TextToSpeech.ERROR_INVALID_REQUEST)
-                callback.done()
-                return
-            }
+            val voiceId = VoiceCatalog.INDONESIA_ID
 
             val vm = voices ?: run {
-                writeDiag("VoiceManager null")
                 callback.error(TextToSpeech.ERROR_SERVICE)
                 callback.done()
                 return
@@ -156,7 +158,6 @@ class TtsEngineService : TextToSpeechService() {
             }
 
             val eng = engine ?: run {
-                writeDiag("Engine null")
                 callback.error(TextToSpeech.ERROR_SERVICE)
                 callback.done()
                 return
@@ -168,8 +169,6 @@ class TtsEngineService : TextToSpeechService() {
                 callback.done()
                 return
             }
-
-            writeDiag("Model loaded, SR=${eng.sampleRate()}")
 
             val started = callback.start(eng.sampleRate(), AudioFormat.ENCODING_PCM_16BIT, 1)
             if (started != TextToSpeech.SUCCESS) {
@@ -213,7 +212,7 @@ class TtsEngineService : TextToSpeechService() {
                 !success -> callback.error(TextToSpeech.ERROR_SYNTHESIS)
             }
 
-            writeDiag("Selesai: success=$success stopped=$stopped outputFailed=$outputFailed")
+            writeDiag("Selesai: success=$success")
             callback.done()
 
         } catch (e: Throwable) {
