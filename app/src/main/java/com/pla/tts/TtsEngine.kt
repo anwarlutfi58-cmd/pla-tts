@@ -32,33 +32,22 @@ class TtsEngine(private val context: Context) {
         }
 
         val vm = VoiceManager(context)
-        val directory = vm.voiceDirectory
 
         if (!vm.hasFiles(id)) {
-            Log.e(TAG, "File suara INT8 belum lengkap")
+            Log.e(TAG, "File suara belum lengkap")
             return false
         }
 
         return try {
-            val configFile = findConfigFile(directory)
+            val configFile = findConfigFile(vm.voiceDirectory)
 
             if (configFile == null || !configFile.isFile) {
-                Log.e(TAG, "Config model tidak ada di: ${directory.absolutePath}")
+                Log.e(TAG, "Config model tidak ada")
                 return false
             }
 
             val configJson = JSONObject(configFile.readText())
             val inference = configJson.optJSONObject("inference")
-
-            val lowRamConfigFile = File(context.cacheDir, "pla-low-ram-cpu.conf")
-            lowRamConfigFile.writeText(
-                """
-                EnableMemPattern=0
-                EnableCpuMemArena=0
-                GraphOptimizationLevel=0
-                LogSeverityLevel=3
-                """.trimIndent()
-            )
 
             val vits = OfflineTtsVitsModelConfig(
                 model = vm.modelFile.absolutePath,
@@ -81,14 +70,13 @@ class TtsEngine(private val context: Context) {
                     vits = vits,
                     numThreads = 1,
                     debug = false,
-                    provider = "cpu:${lowRamConfigFile.absolutePath}"
+                    provider = "cpu"
                 ),
                 maxNumSentences = 1,
                 silenceScale = 0.2f
             )
 
-            Log.i(TAG, "Memuat model INT8: ${vm.modelFile.absolutePath}")
-            Log.i(TAG, "Memakai eSpeak: ${vm.espeakDirectory.absolutePath}")
+            Log.i(TAG, "Memuat model: ${vm.modelFile.absolutePath}")
 
             val created = OfflineTts(
                 assetManager = null,
@@ -96,18 +84,15 @@ class TtsEngine(private val context: Context) {
             )
 
             nativeSampleRate = created.sampleRate()
-
-            if (nativeSampleRate <= 0) {
-                nativeSampleRate = 22050
-            }
+            if (nativeSampleRate <= 0) nativeSampleRate = 22050
 
             tts = created
             loadedId = id
 
-            Log.i(TAG, "Model INT8 berhasil dimuat. Sample rate: $nativeSampleRate")
+            Log.i(TAG, "Model berhasil dimuat. SR=$nativeSampleRate")
             true
         } catch (error: Throwable) {
-            Log.e(TAG, "Gagal memuat model INT8", error)
+            Log.e(TAG, "Gagal memuat model", error)
             unload()
             false
         }
@@ -191,11 +176,10 @@ class TtsEngine(private val context: Context) {
                         sampleCount = totalSamples
                     )
                 }
-
-                Log.i(TAG, "Sintesis selesai. Total sampel: $totalSamples")
+                Log.i(TAG, "Sintesis selesai. Sampel=$totalSamples")
                 true
             } else {
-                Log.e(TAG, "Tidak ada audio yang berhasil dikirim")
+                Log.e(TAG, "Tidak ada audio berhasil dikirim")
                 false
             }
         } catch (error: Throwable) {
@@ -241,12 +225,10 @@ class TtsEngine(private val context: Context) {
                 val value = (sample.coerceIn(-1.0f, 1.0f) * 32767.0f)
                     .roundToInt()
                     .coerceIn(-32768, 32767)
-
                 buffer.putShort(value.toShort())
             }
 
             if (!emit(pcm)) return false
-
             offset += count
         }
 
@@ -255,7 +237,6 @@ class TtsEngine(private val context: Context) {
 
     private fun splitForLowRam(text: String): List<String> {
         val result = mutableListOf<String>()
-
         val sentences = text
             .replace("\n", " ")
             .split(Regex("(?<=[.!?])\\s+"))
@@ -269,7 +250,6 @@ class TtsEngine(private val context: Context) {
                 result.addAll(splitLongSentence(sentence, 90))
             }
         }
-
         return result
     }
 
@@ -283,52 +263,32 @@ class TtsEngine(private val context: Context) {
                 result.add(builder.toString())
                 builder.clear()
             }
-
             if (builder.isNotEmpty()) builder.append(' ')
             builder.append(word)
-
             if (builder.length >= maxLength) {
                 result.add(builder.toString())
                 builder.clear()
             }
         }
-
-        if (builder.isNotEmpty()) {
-            result.add(builder.toString())
-        }
-
+        if (builder.isNotEmpty()) result.add(builder.toString())
         return result
     }
 
-    private fun resamplePitch(
-        input: FloatArray,
-        pitch: Float
-    ): FloatArray {
+    private fun resamplePitch(input: FloatArray, pitch: Float): FloatArray {
         if (input.isEmpty()) return input
-
-        val outputLength = (input.size / pitch)
-            .roundToInt()
-            .coerceAtLeast(1)
-
+        val outputLength = (input.size / pitch).roundToInt().coerceAtLeast(1)
         return FloatArray(outputLength) { index ->
             val position = index * pitch
             val left = position.toInt().coerceIn(0, input.lastIndex)
             val right = (left + 1).coerceIn(0, input.lastIndex)
             val fraction = position - left
-
-            input[left] * (1.0f - fraction) +
-                input[right] * fraction
+            input[left] * (1.0f - fraction) + input[right] * fraction
         }
     }
 
     @Synchronized
     fun unload() {
-        runCatching {
-            tts?.free()
-        }.onFailure {
-            Log.w(TAG, "Gagal melepas model", it)
-        }
-
+        runCatching { tts?.free() }
         tts = null
         loadedId = null
     }
