@@ -60,13 +60,13 @@ class MainActivity : Activity() {
         }
 
         downloadButton = Button(this).apply {
-            text = "Unduh & Aktifkan Suara Indonesia"
+            text = "Unduh Suara Indonesia Ringan"
             setOnClickListener { startDownload() }
         }
 
         input = EditText(this).apply {
             hint = "Teks untuk dicoba"
-            setText("Halo, apa kabar? Ini suara Bahasa Indonesia dari PLA TTS.")
+            setText(VoiceCatalog.SAMPLE_TEXT)
             minLines = 3
         }
 
@@ -112,16 +112,16 @@ class MainActivity : Activity() {
 
         status.text = message ?: when {
             tested ->
-                "Suara Indonesia terpasang dan sudah pernah berhasil.\n" +
+                "Suara Indonesia ringan sudah terpasang dan pernah berhasil.\n" +
                     "Tekan Tes Suara PLA TTS."
 
             installed ->
-                "Paket suara sudah terpasang.\n" +
-                    "Tekan Tes Suara PLA TTS untuk menjalankan tes pertama."
+                "Paket suara ringan sudah terpasang.\n" +
+                    "Tekan Tes Suara PLA TTS."
 
             else ->
-                "Suara belum terpasang.\n" +
-                    "Tekan Unduh & Aktifkan Suara Indonesia."
+                "Paket suara ringan belum terpasang.\n" +
+                    "Tekan Unduh Suara Indonesia Ringan."
         }
 
         downloadButton.isEnabled = !VoiceInstaller.running.get()
@@ -138,7 +138,7 @@ class MainActivity : Activity() {
 
         releaseTts()
         progress.progress = 0
-        refreshStatus("Mengunduh paket suara lengkap…")
+        refreshStatus("Mengunduh paket suara ringan…")
 
         Thread {
             val result = runCatching {
@@ -159,10 +159,9 @@ class MainActivity : Activity() {
                 result.onSuccess {
                     PlaSettings(this).activeVoice = VoiceCatalog.INDONESIA_ID
                     refreshStatus(
-                        "Paket lengkap terpasang.\n" +
-                            "Menjalankan tes suara pertama…"
+                        "Paket suara ringan terpasang.\n" +
+                            "Silakan tekan Tes Suara PLA TTS."
                     )
-                    speakTest()
                 }.onFailure { error ->
                     refreshStatus(
                         "Gagal memasang suara:\n" +
@@ -175,7 +174,7 @@ class MainActivity : Activity() {
 
     private fun speakTest() {
         if (!VoiceManager(this).hasFiles(VoiceCatalog.INDONESIA_ID)) {
-            refreshStatus("Unduh suara terlebih dahulu.")
+            refreshStatus("Unduh suara ringan terlebih dahulu.")
             return
         }
 
@@ -200,7 +199,7 @@ class MainActivity : Activity() {
                         speaking.set(false)
                         refreshStatus(
                             "Mesin PLA TTS gagal dibuka.\n" +
-                                "Pasang ulang APK hasil build terbaru."
+                                "Pasang APK terbaru lalu unduh suara ringan."
                         )
                         return@runOnUiThread
                     }
@@ -254,33 +253,30 @@ class MainActivity : Activity() {
                         }
                     )
 
-                    val languageResult = engine.setLanguage(
-                        Locale("id", "ID")
-                    )
+                    val languageResult = engine.setLanguage(Locale("id", "ID"))
 
                     if (languageResult < TextToSpeech.LANG_AVAILABLE) {
                         speaking.set(false)
                         refreshStatus(
-                            "Bahasa Indonesia belum dapat dipilih, " +
-                                "kode $languageResult."
+                            "Bahasa Indonesia belum dapat dipilih, kode $languageResult."
                         )
                         return@runOnUiThread
                     }
 
-                    val selectedVoice = engine.voices?.firstOrNull {
-                        it.name == VoiceCatalog.INDONESIA_ID
-                    }
+                    val selectedVoice = runCatching {
+                        engine.voices?.firstOrNull {
+                            it.name == VoiceCatalog.INDONESIA_ID
+                        }
+                    }.getOrNull()
 
                     if (selectedVoice != null) {
-                        engine.voice = selectedVoice
+                        runCatching { engine.voice = selectedVoice }
                     }
 
                     engine.setAudioAttributes(
                         AudioAttributes.Builder()
                             .setUsage(AudioAttributes.USAGE_MEDIA)
-                            .setContentType(
-                                AudioAttributes.CONTENT_TYPE_SPEECH
-                            )
+                            .setContentType(AudioAttributes.CONTENT_TYPE_SPEECH)
                             .build()
                     )
 
@@ -288,7 +284,7 @@ class MainActivity : Activity() {
                     engine.setPitch(1.0f)
 
                     val text = input.text.toString().trim().ifBlank {
-                        "Halo, ini tes suara PLA TTS."
+                        VoiceCatalog.SAMPLE_TEXT
                     }
 
                     val params = Bundle().apply {
@@ -322,8 +318,8 @@ class MainActivity : Activity() {
     }
 
     private fun releaseTts() {
-        tts?.stop()
-        tts?.shutdown()
+        runCatching { tts?.stop() }
+        runCatching { tts?.shutdown() }
         tts = null
     }
 
