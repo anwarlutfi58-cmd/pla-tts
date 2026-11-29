@@ -24,9 +24,7 @@ class TtsEngine(private val context: Context) {
     @Synchronized
     fun load(id: String): Boolean {
         if (id == loadedId && tts != null) return true
-
         unload()
-
         if (id != VoiceCatalog.INDONESIA_ID) return false
 
         val vm = VoiceManager(context)
@@ -38,8 +36,7 @@ class TtsEngine(private val context: Context) {
             val inference = configJson.optJSONObject("inference")
 
             val vits = OfflineTtsVitsModelConfig(
-                model = vm.modelFile.absolutePath,
-                lexicon = "",
+                model = vm.modelFile.absolutePath, lexicon = "",
                 tokens = vm.tokensFile.absolutePath,
                 dataDir = vm.espeakDirectory.absolutePath,
                 noiseScale = inference?.optDouble("noise_scale", 0.667)?.toFloat() ?: 0.667f,
@@ -48,52 +45,33 @@ class TtsEngine(private val context: Context) {
             )
 
             val config = OfflineTtsConfig(
-                model = OfflineTtsModelConfig(
-                    vits = vits,
-                    numThreads = 4,
-                    debug = false,
-                    provider = "cpu"
-                ),
-                maxNumSentences = 1,
-                silenceScale = 0.05f
+                model = OfflineTtsModelConfig(vits = vits, numThreads = 4, debug = false, provider = "cpu"),
+                maxNumSentences = 1, silenceScale = 0.05f
             )
 
             val created = OfflineTts(assetManager = null, config = config)
             nativeSampleRate = created.sampleRate().takeIf { it > 0 } ?: 22050
-            tts = created
-            loadedId = id
-
-            // WARMUP: jalankan inference kecil supaya ONNX Runtime
-            // kompilasi & optimisasi graph SEKARANG, bukan saat request pertama
+            tts = created; loadedId = id
             warmup(created)
-
-            Log.i(TAG, "Model loaded + warmed up. SR=$nativeSampleRate threads=4")
+            Log.i(TAG, "Loaded+warm SR=$nativeSampleRate threads=4")
             true
-        } catch (error: Throwable) {
-            Log.e(TAG, "Load gagal", error)
-            unload()
-            false
+        } catch (e: Throwable) {
+            Log.e(TAG, "Load gagal", e); unload(); false
         }
     }
 
     private fun warmup(engine: OfflineTts) {
         if (warmedUp) return
         try {
-            val genConfig = GenerationConfig(sid = 0, speed = 1.0f, silenceScale = 0.05f)
-            // Inferensi pendek untuk memicu JIT compilation
-            engine.generateWithConfigAndCallback(text = "tes.", config = genConfig) { 1 }
+            engine.generateWithConfigAndCallback("tes.", GenerationConfig(sid = 0, speed = 1f, silenceScale = 0.05f)) { 1 }
             warmedUp = true
-            Log.i(TAG, "Warmup selesai")
-        } catch (e: Throwable) {
-            Log.w(TAG, "Warmup gagal (tidak fatal)", e)
-            warmedUp = true // tetap tandai agar tidak retry terus
-        }
+        } catch (_: Throwable) { warmedUp = true }
     }
 
     @Synchronized
     fun synthesize(
         id: String, text: String, speechRate: Float, pitch: Float,
-        emit: (ByteArray) -> Boolean
+        volumePercent: Int = 100, emit: (ByteArray) -> Boolean
     ): Boolean {
         if (!load(id)) return false
         val cleanText = text.trim()
@@ -103,131 +81,77 @@ class TtsEngine(private val context: Context) {
         return try {
             val safeSpeed = speechRate.coerceIn(0.5f, 2.0f)
             val safePitch = pitch.coerceIn(0.5f, 2.0f)
-            var sentAnyAudio = false
-            var outputFailed = false
-            var totalSamples = 0
-            var resultSampleRate = nativeSampleRate
+            val gain = volumePercent.coerceIn(0, 200) / 100f
+            var sentAny = false; var failed = false; var total = 0; var sr = nativeSampleRate
 
-            val pieces = if (cleanText.length <= 200) listOf(cleanText)
-                         else splitForLowRam(cleanText)
+            val pieces = if (cleanText.length <= 200) listOf(cleanText) else splitForLowRam(cleanText)
 
             for (piece in pieces) {
-                if (piece.isBlank() || outputFailed) continue
-
-                val genConfig = GenerationConfig(
-                    sid = 0, speed = safeSpeed, silenceScale = 0.05f
-                )
-
-                val audio: GeneratedAudio = engine.generateWithConfigAndCallback(
-                    text = piece, config = genConfig
-                ) { samples ->
+                if (piece.isBlank() || failed) continue
+                val gc = GenerationConfig(sid = 0, speed = safeSpeed, silenceScale = 0.05f)
+                val audio: GeneratedAudio = engine.generateWithConfigAndCallback(piece, gc) { samples ->
                     if (samples.isEmpty()) 1
                     else {
-                        totalSamples += samples.size
-                        val processed = if (abs(safePitch - 1.0f) < 0.01f) samples
-                                        else resamplePitch(samples, safePitch)
-                        val ok = emitFloatSamples(processed, emit)
-                        if (ok) { sentAnyAudio = true; 1 }
-                        else { outputFailed = true; 0 }
+                        total += samples.size
+                        val processed = if (abs(safePitch - 1f) < 0.01f) samples else resamplePitch(samples, safePitch)
+                        val ok = emitWithGain(processed, gain, emit)
+                        if (ok) { sentAny = true; 1 } else { failed = true; 0 }
                     }
                 }
-
-                if (audio.sampleRate > 0) {
-                    resultSampleRate = audio.sampleRate
-                    nativeSampleRate = audio.sampleRate
-                }
-                if (outputFailed) break
+                if (audio.sampleRate > 0) { sr = audio.sampleRate; nativeSampleRate = sr }
+                if (failed) break
             }
 
-            if (sentAnyAudio && !outputFailed) {
-                runCatching {
-                    VoiceManager(context).markTested(resultSampleRate, totalSamples)
-                }
-                true
-            } else false
-        } catch (error: Throwable) {
-            Log.e(TAG, "Synthesize gagal", error)
-            false
-        }
+            if (sentAny && !failed) { runCatching { VoiceManager(context).markTested(sr, total) }; true }
+            else false
+        } catch (e: Throwable) { Log.e(TAG, "Synth gagal", e); false }
     }
 
     fun sampleRate(): Int = nativeSampleRate
 
-    private fun findConfigFile(directory: File): File? {
-        val candidates = listOf(
-            File(directory, "${VoiceCatalog.MODEL_FILE}.json"),
-            File(directory, "id_ID-news_tts-medium.onnx.json"),
-            File(directory, "config.json")
-        )
-        return candidates.firstOrNull { it.isFile }
-            ?: directory.listFiles()?.firstOrNull { it.isFile && it.name.endsWith(".onnx.json") }
-    }
-
-    private fun emitFloatSamples(samples: FloatArray, emit: (ByteArray) -> Boolean): Boolean {
+    private fun emitWithGain(samples: FloatArray, gain: Float, emit: (ByteArray) -> Boolean): Boolean {
         if (samples.isEmpty()) return true
-        val maxChunk = 4096
-        var offset = 0
-        while (offset < samples.size) {
-            val count = minOf(maxChunk, samples.size - offset)
-            val pcm = ByteArray(count * 2)
+        val chunk = 4096; var off = 0
+        while (off < samples.size) {
+            val n = minOf(chunk, samples.size - off)
+            val pcm = ByteArray(n * 2)
             val buf = ByteBuffer.wrap(pcm).order(ByteOrder.LITTLE_ENDIAN)
-            for (i in 0 until count) {
-                val v = (samples[offset + i].coerceIn(-1f, 1f) * 32767f)
-                    .roundToInt().coerceIn(-32768, 32767)
+            for (i in 0 until n) {
+                val amplified = samples[off + i] * gain
+                val v = (amplified.coerceIn(-1f, 1f) * 32767f).roundToInt().coerceIn(-32768, 32767)
                 buf.putShort(v.toShort())
             }
             if (!emit(pcm)) return false
-            offset += count
+            off += n
         }
         return true
     }
 
+    private fun findConfigFile(dir: File): File? {
+        listOf(File(dir, "${VoiceCatalog.MODEL_FILE}.json"), File(dir, "id_ID-news_tts-medium.onnx.json"), File(dir, "config.json"))
+            .firstOrNull { it.isFile }?.let { return it }
+        return dir.listFiles()?.firstOrNull { it.isFile && it.name.endsWith(".onnx.json") }
+    }
+
     private fun splitForLowRam(text: String): List<String> {
-        val sentences = text.replace("\n", " ")
-            .split(Regex("(?<=[.!?])\\s+")).map { it.trim() }.filter { it.isNotEmpty() }
-        val result = mutableListOf<String>()
-        for (s in sentences.ifEmpty { listOf(text) }) {
-            if (s.length <= 150) result.add(s)
-            else result.addAll(splitLong(s, 150))
-        }
-        return result
+        val sents = text.replace("\n", " ").split(Regex("(?<=[.!?])\\s+")).map { it.trim() }.filter { it.isNotEmpty() }
+        val r = mutableListOf<String>()
+        for (s in sents.ifEmpty { listOf(text) }) { if (s.length <= 150) r.add(s) else r.addAll(splitLong(s, 150)) }
+        return r
     }
 
-    private fun splitLong(text: String, max: Int): List<String> {
-        val words = text.split(Regex("\\s+")).filter { it.isNotBlank() }
-        val result = mutableListOf<String>()
-        val sb = StringBuilder()
-        for (w in words) {
-            if (sb.isNotEmpty() && sb.length + 1 + w.length > max) {
-                result.add(sb.toString()); sb.clear()
-            }
-            if (sb.isNotEmpty()) sb.append(' ')
-            sb.append(w)
-            if (sb.length >= max) { result.add(sb.toString()); sb.clear() }
-        }
-        if (sb.isNotEmpty()) result.add(sb.toString())
-        return result
+    private fun splitLong(t: String, max: Int): List<String> {
+        val w = t.split(Regex("\\s+")).filter { it.isNotBlank() }; val r = mutableListOf<String>(); val sb = StringBuilder()
+        for (x in w) { if (sb.isNotEmpty() && sb.length + 1 + x.length > max) { r.add(sb.toString()); sb.clear() }; if (sb.isNotEmpty()) sb.append(' '); sb.append(x); if (sb.length >= max) { r.add(sb.toString()); sb.clear() } }
+        if (sb.isNotEmpty()) r.add(sb.toString()); return r
     }
 
-    private fun resamplePitch(input: FloatArray, pitch: Float): FloatArray {
-        if (input.isEmpty()) return input
-        val len = (input.size / pitch).roundToInt().coerceAtLeast(1)
-        return FloatArray(len) { i ->
-            val pos = i * pitch
-            val l = pos.toInt().coerceIn(0, input.lastIndex)
-            val r = (l + 1).coerceIn(0, input.lastIndex)
-            val f = pos - l
-            input[l] * (1f - f) + input[r] * f
-        }
+    private fun resamplePitch(inp: FloatArray, p: Float): FloatArray {
+        if (inp.isEmpty()) return inp
+        val len = (inp.size / p).roundToInt().coerceAtLeast(1)
+        return FloatArray(len) { i -> val pos = i * p; val l = pos.toInt().coerceIn(0, inp.lastIndex); val r = (l + 1).coerceIn(0, inp.lastIndex); val f = pos - l; inp[l] * (1f - f) + inp[r] * f }
     }
 
-    @Synchronized
-    fun unload() {
-        runCatching { tts?.free() }
-        tts = null
-        loadedId = null
-        warmedUp = false
-    }
-
+    @Synchronized fun unload() { runCatching { tts?.free() }; tts = null; loadedId = null; warmedUp = false }
     companion object { private const val TAG = "PLA_TTS" }
 }
