@@ -50,9 +50,9 @@
 
         <service
             android:name=".TtsEngineService"
+            android:enabled="true"
             android:exported="true"
             android:label="PLA TTS"
-            android:process=":tts"
             android:permission="android.permission.BIND_TTS_SERVICE">
 
             <intent-filter>
@@ -64,5 +64,6 @@
                 android:name="android.speech.tts"
                 android:resource="@xml/tts_engine" />
         </service>
+
     </application>
 </manifest>
