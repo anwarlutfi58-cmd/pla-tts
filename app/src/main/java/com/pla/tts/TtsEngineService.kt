@@ -7,24 +7,37 @@ import android.speech.tts.TextToSpeech
 import android.speech.tts.TextToSpeechService
 import android.speech.tts.Voice
 import android.util.Log
+import java.io.File
 import java.util.Locale
 
 class TtsEngineService : TextToSpeechService() {
-    private lateinit var engine: TtsEngine
-    private lateinit var voices: VoiceManager
+    private var engine: TtsEngine? = null
+    private var voices: VoiceManager? = null
 
     @Volatile
     private var stopped = false
 
     override fun onCreate() {
         super.onCreate()
-        voices = VoiceManager(this)
-        engine = TtsEngine(this)
-        Log.i("PLA_TTS", "Service TTS dibuat")
+        try {
+            voices = VoiceManager(this)
+            engine = TtsEngine(this)
+            writeDiag("Service dibuat OK")
+            Log.i(TAG, "Service TTS dibuat")
+        } catch (e: Throwable) {
+            writeDiag("Service onCreate GAGAL: ${e.message}")
+            Log.e(TAG, "Service onCreate gagal", e)
+        }
     }
 
-    private fun installed(): Boolean =
-        voices.isInstalled(VoiceCatalog.INDONESIA_ID)
+    private fun installed(): Boolean {
+        return try {
+            voices?.isInstalled(VoiceCatalog.INDONESIA_ID) == true
+        } catch (e: Throwable) {
+            writeDiag("installed() error: ${e.message}")
+            false
+        }
+    }
 
     private fun isIndonesian(language: String?): Boolean =
         language.equals("ind", ignoreCase = true) ||
@@ -46,18 +59,12 @@ class TtsEngineService : TextToSpeechService() {
         val requestedCountry = country.orEmpty()
 
         return when {
-            requestedCountry.isEmpty() ->
-                TextToSpeech.LANG_AVAILABLE
-
+            requestedCountry.isEmpty() -> TextToSpeech.LANG_AVAILABLE
             requestedCountry.equals("ID", true) ||
                 requestedCountry.equals("IDN", true) -> {
-                if (variant.isNullOrEmpty()) {
-                    TextToSpeech.LANG_COUNTRY_AVAILABLE
-                } else {
-                    TextToSpeech.LANG_NOT_SUPPORTED
-                }
+                if (variant.isNullOrEmpty()) TextToSpeech.LANG_COUNTRY_AVAILABLE
+                else TextToSpeech.LANG_NOT_SUPPORTED
             }
-
             else -> TextToSpeech.LANG_NOT_SUPPORTED
         }
     }
@@ -66,16 +73,12 @@ class TtsEngineService : TextToSpeechService() {
         language: String?,
         country: String?,
         variant: String?
-    ): Int {
-        return onIsLanguageAvailable(language, country, variant)
-    }
+    ): Int = onIsLanguageAvailable(language, country, variant)
 
-    override fun onGetLanguage(): Array<String> =
-        arrayOf("ind", "IDN", "")
+    override fun onGetLanguage(): Array<String> = arrayOf("ind", "IDN", "")
 
     override fun onGetVoices(): MutableList<Voice> {
         if (!installed()) return mutableListOf()
-
         return mutableListOf(
             Voice(
                 VoiceCatalog.INDONESIA_ID,
@@ -93,34 +96,19 @@ class TtsEngineService : TextToSpeechService() {
         country: String?,
         variant: String?
     ): String? {
-        return if (
-            onIsLanguageAvailable(language, country, variant) >=
-            TextToSpeech.LANG_AVAILABLE
-        ) {
+        return if (onIsLanguageAvailable(language, country, variant) >= TextToSpeech.LANG_AVAILABLE) {
             VoiceCatalog.INDONESIA_ID
-        } else {
-            null
-        }
+        } else null
     }
 
     override fun onIsValidVoiceName(voiceName: String?): Int {
-        return if (
-            voiceName == VoiceCatalog.INDONESIA_ID && installed()
-        ) {
-            TextToSpeech.SUCCESS
-        } else {
-            TextToSpeech.ERROR
-        }
+        return if (voiceName == VoiceCatalog.INDONESIA_ID && installed())
+            TextToSpeech.SUCCESS else TextToSpeech.ERROR
     }
 
     override fun onLoadVoice(voiceName: String?): Int {
-        return if (
-            voiceName == VoiceCatalog.INDONESIA_ID && installed()
-        ) {
-            TextToSpeech.SUCCESS
-        } else {
-            TextToSpeech.ERROR
-        }
+        return if (voiceName == VoiceCatalog.INDONESIA_ID && installed())
+            TextToSpeech.SUCCESS else TextToSpeech.ERROR
     }
 
     override fun onStop() {
@@ -135,108 +123,123 @@ class TtsEngineService : TextToSpeechService() {
 
         stopped = false
 
-        val text = request.charSequenceText?.toString().orEmpty()
-
-        if (text.isBlank()) {
-            callback.done()
-            return
-        }
-
-        val requestedVoice = request.voiceName
-        val voiceId = if (
-            requestedVoice.isNullOrEmpty() ||
-            requestedVoice == VoiceCatalog.INDONESIA_ID
-        ) {
-            VoiceCatalog.INDONESIA_ID
-        } else {
-            callback.error(TextToSpeech.ERROR_INVALID_REQUEST)
-            callback.done()
-            return
-        }
-
-        if (!voices.hasFiles(voiceId)) {
-            callback.error(TextToSpeech.ERROR_NOT_INSTALLED_YET)
-            callback.done()
-            return
-        }
-
-        if (!engine.load(voiceId)) {
-            callback.error(TextToSpeech.ERROR_SYNTHESIS)
-            callback.done()
-            return
-        }
-
-        val started = callback.start(
-            engine.sampleRate(),
-            AudioFormat.ENCODING_PCM_16BIT,
-            1
-        )
-
-        if (started != TextToSpeech.SUCCESS) {
-            callback.error(TextToSpeech.ERROR_OUTPUT)
-            callback.done()
-            return
-        }
-
-        val systemRate = request.speechRate
-            .takeIf { it > 0 }
-            ?.div(100.0f)
-            ?: 1.0f
-
-        val systemPitch = request.pitch
-            .takeIf { it > 0 }
-            ?.div(100.0f)
-            ?: 1.0f
-
-        var outputFailed = false
-
-        val success = engine.synthesize(
-            id = voiceId,
-            text = text,
-            speechRate = systemRate,
-            pitch = systemPitch
-        ) { chunk ->
-            if (stopped) {
-                false
-            } else {
-                val maximum = callback.maxBufferSize.coerceAtLeast(1)
-                var offset = 0
-                var accepted = true
-
-                while (offset < chunk.size && accepted) {
-                    val count = minOf(maximum, chunk.size - offset)
-                    val result = callback.audioAvailable(
-                        chunk,
-                        offset,
-                        count
-                    )
-
-                    accepted = result == TextToSpeech.SUCCESS
-                    offset += count
-                }
-
-                if (!accepted) outputFailed = true
-                accepted
+        try {
+            val text = request.charSequenceText?.toString().orEmpty()
+            if (text.isBlank()) {
+                callback.done()
+                return
             }
+
+            writeDiag("Synthesize: '${text.take(40)}'")
+
+            val requestedVoice = request.voiceName
+            val voiceId = if (requestedVoice.isNullOrEmpty() || requestedVoice == VoiceCatalog.INDONESIA_ID) {
+                VoiceCatalog.INDONESIA_ID
+            } else {
+                callback.error(TextToSpeech.ERROR_INVALID_REQUEST)
+                callback.done()
+                return
+            }
+
+            val vm = voices ?: run {
+                writeDiag("VoiceManager null")
+                callback.error(TextToSpeech.ERROR_SERVICE)
+                callback.done()
+                return
+            }
+
+            if (!vm.hasFiles(voiceId)) {
+                writeDiag("File suara tidak lengkap")
+                callback.error(TextToSpeech.ERROR_NOT_INSTALLED_YET)
+                callback.done()
+                return
+            }
+
+            val eng = engine ?: run {
+                writeDiag("Engine null")
+                callback.error(TextToSpeech.ERROR_SERVICE)
+                callback.done()
+                return
+            }
+
+            if (!eng.load(voiceId)) {
+                writeDiag("engine.load() GAGAL")
+                callback.error(TextToSpeech.ERROR_SYNTHESIS)
+                callback.done()
+                return
+            }
+
+            writeDiag("Model loaded, SR=${eng.sampleRate()}")
+
+            val started = callback.start(eng.sampleRate(), AudioFormat.ENCODING_PCM_16BIT, 1)
+            if (started != TextToSpeech.SUCCESS) {
+                writeDiag("callback.start() GAGAL: $started")
+                callback.error(TextToSpeech.ERROR_OUTPUT)
+                callback.done()
+                return
+            }
+
+            val systemRate = request.speechRate.takeIf { it > 0 }?.div(100.0f) ?: 1.0f
+            val systemPitch = request.pitch.takeIf { it > 0 }?.div(100.0f) ?: 1.0f
+
+            var outputFailed = false
+
+            val success = eng.synthesize(
+                id = voiceId,
+                text = text,
+                speechRate = systemRate,
+                pitch = systemPitch
+            ) { chunk ->
+                if (stopped) {
+                    false
+                } else {
+                    val maximum = callback.maxBufferSize.coerceAtLeast(1)
+                    var offset = 0
+                    var accepted = true
+                    while (offset < chunk.size && accepted) {
+                        val count = minOf(maximum, chunk.size - offset)
+                        val result = callback.audioAvailable(chunk, offset, count)
+                        accepted = result == TextToSpeech.SUCCESS
+                        offset += count
+                    }
+                    if (!accepted) outputFailed = true
+                    accepted
+                }
+            }
+
+            when {
+                stopped -> callback.error(TextToSpeech.STOPPED)
+                outputFailed -> callback.error(TextToSpeech.ERROR_OUTPUT)
+                !success -> callback.error(TextToSpeech.ERROR_SYNTHESIS)
+            }
+
+            writeDiag("Selesai: success=$success stopped=$stopped outputFailed=$outputFailed")
+            callback.done()
+
+        } catch (e: Throwable) {
+            writeDiag("EXCEPTION: ${e.javaClass.simpleName}: ${e.message}")
+            Log.e(TAG, "onSynthesizeText exception", e)
+            try { callback.error(TextToSpeech.ERROR_SYNTHESIS) } catch (_: Throwable) {}
+            try { callback.done() } catch (_: Throwable) {}
         }
-
-        when {
-            stopped -> callback.error(TextToSpeech.STOPPED)
-            outputFailed -> callback.error(TextToSpeech.ERROR_OUTPUT)
-            !success -> callback.error(TextToSpeech.ERROR_SYNTHESIS)
-        }
-
-        Log.i(
-            "PLA_TTS",
-            "Synthesis success=$success stopped=$stopped " +
-                "outputFailed=$outputFailed"
-        )
-
-        callback.done()
     }
 
     override fun onDestroy() {
-        engine.unload()
+        try { engine?.unload() } catch (_: Throwable) {}
         super.onDestroy()
+    }
+
+    private fun writeDiag(message: String) {
+        try {
+            val file = File(filesDir, "tts-diag.txt")
+            file.appendText("${System.currentTimeMillis()}: $message\n")
+            if (file.length() > 8000) {
+                file.writeText(file.readText().takeLast(4000))
+            }
+        } catch (_: Throwable) {}
+    }
+
+    companion object {
+        private const val TAG = "PLA_TTS"
     }
 }
