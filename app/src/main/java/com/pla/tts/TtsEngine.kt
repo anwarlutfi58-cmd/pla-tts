@@ -68,12 +68,12 @@ class TtsEngine(private val context: Context) {
             val config = OfflineTtsConfig(
                 model = OfflineTtsModelConfig(
                     vits = vits,
-                    numThreads = 1,
+                    numThreads = 2,
                     debug = false,
                     provider = "cpu"
                 ),
-                maxNumSentences = 1,
-                silenceScale = 0.2f
+                maxNumSentences = 2,
+                silenceScale = 0.1f
             )
 
             Log.i(TAG, "Memuat model: ${vm.modelFile.absolutePath}")
@@ -122,7 +122,12 @@ class TtsEngine(private val context: Context) {
             var totalSamples = 0
             var resultSampleRate = nativeSampleRate
 
-            val pieces = splitForLowRam(cleanText)
+            // Hanya pecah teks panjang (>200 char). Teks pendek langsung proses.
+            val pieces = if (cleanText.length <= 200) {
+                listOf(cleanText)
+            } else {
+                splitForLowRam(cleanText)
+            }
 
             for (piece in pieces) {
                 if (piece.isBlank()) continue
@@ -131,7 +136,7 @@ class TtsEngine(private val context: Context) {
                 val generationConfig = GenerationConfig(
                     sid = 0,
                     speed = safeSpeed,
-                    silenceScale = 0.2f
+                    silenceScale = 0.1f
                 )
 
                 val audio: GeneratedAudio = engine.generateWithConfigAndCallback(
@@ -210,7 +215,7 @@ class TtsEngine(private val context: Context) {
     ): Boolean {
         if (samples.isEmpty()) return true
 
-        val maxSamplesPerChunk = 1024
+        val maxSamplesPerChunk = 2048
         var offset = 0
 
         while (offset < samples.size) {
@@ -244,10 +249,10 @@ class TtsEngine(private val context: Context) {
             .filter { it.isNotEmpty() }
 
         for (sentence in sentences.ifEmpty { listOf(text) }) {
-            if (sentence.length <= 90) {
+            if (sentence.length <= 150) {
                 result.add(sentence)
             } else {
-                result.addAll(splitLongSentence(sentence, 90))
+                result.addAll(splitLongSentence(sentence, 150))
             }
         }
         return result
