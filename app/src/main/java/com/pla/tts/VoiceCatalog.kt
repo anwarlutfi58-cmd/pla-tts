@@ -11,7 +11,7 @@ object VoiceCatalog {
         "vits-piper-id_ID-news_tts-medium-int8"
 
     const val MODEL_FILE =
-        "id_ID-news_tts-medium.int8.onnx"
+        "id_ID-news_tts-medium.onnx"
 
     const val SAMPLE_TEXT =
         "Halo, apa kabar? Ini suara Bahasa Indonesia dari PLA TTS."
