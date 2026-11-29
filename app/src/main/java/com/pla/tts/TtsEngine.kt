@@ -35,28 +35,36 @@ class TtsEngine(private val context: Context) {
         val directory = vm.voiceDirectory
 
         if (!vm.hasFiles(id)) {
-            Log.e(TAG, "File suara tidak lengkap")
+            Log.e(TAG, "File suara INT8 belum lengkap")
             return false
         }
 
         return try {
-            val configFile = File(directory, "${VoiceCatalog.MODEL_FILE}.json")
+            val configFile = findConfigFile(directory)
 
-            if (!configFile.isFile) {
-                Log.e(TAG, "Config model tidak ada: ${configFile.absolutePath}")
+            if (configFile == null || !configFile.isFile) {
+                Log.e(TAG, "Config model tidak ada di: ${directory.absolutePath}")
                 return false
             }
 
             val configJson = JSONObject(configFile.readText())
             val inference = configJson.optJSONObject("inference")
 
-            val espeakPath = vm.espeakDirectory.absolutePath
+            val lowRamConfigFile = File(context.cacheDir, "pla-low-ram-cpu.conf")
+            lowRamConfigFile.writeText(
+                """
+                EnableMemPattern=0
+                EnableCpuMemArena=0
+                GraphOptimizationLevel=0
+                LogSeverityLevel=3
+                """.trimIndent()
+            )
 
             val vits = OfflineTtsVitsModelConfig(
                 model = vm.modelFile.absolutePath,
                 lexicon = "",
                 tokens = vm.tokensFile.absolutePath,
-                dataDir = espeakPath,
+                dataDir = vm.espeakDirectory.absolutePath,
                 noiseScale = inference
                     ?.optDouble("noise_scale", 0.667)
                     ?.toFloat() ?: 0.667f,
@@ -73,14 +81,14 @@ class TtsEngine(private val context: Context) {
                     vits = vits,
                     numThreads = 1,
                     debug = false,
-                    provider = "cpu"
+                    provider = "cpu:${lowRamConfigFile.absolutePath}"
                 ),
                 maxNumSentences = 1,
                 silenceScale = 0.2f
             )
 
-            Log.i(TAG, "Memuat model: ${vm.modelFile.absolutePath}")
-            Log.i(TAG, "Memakai eSpeak: $espeakPath")
+            Log.i(TAG, "Memuat model INT8: ${vm.modelFile.absolutePath}")
+            Log.i(TAG, "Memakai eSpeak: ${vm.espeakDirectory.absolutePath}")
 
             val created = OfflineTts(
                 assetManager = null,
@@ -96,10 +104,10 @@ class TtsEngine(private val context: Context) {
             tts = created
             loadedId = id
 
-            Log.i(TAG, "Model berhasil dimuat. Sample rate: $nativeSampleRate")
+            Log.i(TAG, "Model INT8 berhasil dimuat. Sample rate: $nativeSampleRate")
             true
         } catch (error: Throwable) {
-            Log.e(TAG, "Gagal memuat model", error)
+            Log.e(TAG, "Gagal memuat model INT8", error)
             unload()
             false
         }
@@ -182,8 +190,6 @@ class TtsEngine(private val context: Context) {
                         sampleRate = resultSampleRate,
                         sampleCount = totalSamples
                     )
-                }.onFailure {
-                    Log.w(TAG, "Gagal menulis tanda tes berhasil", it)
                 }
 
                 Log.i(TAG, "Sintesis selesai. Total sampel: $totalSamples")
@@ -200,13 +206,27 @@ class TtsEngine(private val context: Context) {
 
     fun sampleRate(): Int = nativeSampleRate
 
+    private fun findConfigFile(directory: File): File? {
+        val candidates = listOf(
+            File(directory, "${VoiceCatalog.MODEL_FILE}.json"),
+            File(directory, "id_ID-news_tts-medium.onnx.json"),
+            File(directory, "config.json")
+        )
+
+        val found = candidates.firstOrNull { it.isFile }
+        if (found != null) return found
+
+        return directory.listFiles()
+            ?.firstOrNull { it.isFile && it.name.endsWith(".onnx.json") }
+    }
+
     private fun emitFloatSamples(
         samples: FloatArray,
         emit: (ByteArray) -> Boolean
     ): Boolean {
         if (samples.isEmpty()) return true
 
-        val maxSamplesPerChunk = 2048
+        val maxSamplesPerChunk = 1024
         var offset = 0
 
         while (offset < samples.size) {
@@ -235,6 +255,7 @@ class TtsEngine(private val context: Context) {
 
     private fun splitForLowRam(text: String): List<String> {
         val result = mutableListOf<String>()
+
         val sentences = text
             .replace("\n", " ")
             .split(Regex("(?<=[.!?])\\s+"))
@@ -242,10 +263,10 @@ class TtsEngine(private val context: Context) {
             .filter { it.isNotEmpty() }
 
         for (sentence in sentences.ifEmpty { listOf(text) }) {
-            if (sentence.length <= 160) {
+            if (sentence.length <= 90) {
                 result.add(sentence)
             } else {
-                result.addAll(splitLongSentence(sentence, 160))
+                result.addAll(splitLongSentence(sentence, 90))
             }
         }
 
@@ -255,7 +276,6 @@ class TtsEngine(private val context: Context) {
     private fun splitLongSentence(text: String, maxLength: Int): List<String> {
         val result = mutableListOf<String>()
         val words = text.split(Regex("\\s+")).filter { it.isNotBlank() }
-
         val builder = StringBuilder()
 
         for (word in words) {
