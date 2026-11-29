@@ -14,6 +14,7 @@ import java.nio.ByteBuffer
 import java.nio.ByteOrder
 import kotlin.math.abs
 import kotlin.math.roundToInt
+import kotlin.math.tanh
 
 class TtsEngine(private val context: Context) {
     private var tts: OfflineTts? = null
@@ -26,7 +27,6 @@ class TtsEngine(private val context: Context) {
         if (id == loadedId && tts != null) return true
         unload()
         if (id != VoiceCatalog.INDONESIA_ID) return false
-
         val vm = VoiceManager(context)
         if (!vm.hasFiles(id)) return false
 
@@ -44,72 +44,123 @@ class TtsEngine(private val context: Context) {
                 lengthScale = inference?.optDouble("length_scale", 1.0)?.toFloat() ?: 1.0f
             )
 
+            // maxNumSentences=1 PENTING: memicu multi-batch streaming
             val config = OfflineTtsConfig(
                 model = OfflineTtsModelConfig(vits = vits, numThreads = 4, debug = false, provider = "cpu"),
-                maxNumSentences = 1, silenceScale = 0.05f
+                maxNumSentences = 1, silenceScale = 0.1f
             )
 
             val created = OfflineTts(assetManager = null, config = config)
             nativeSampleRate = created.sampleRate().takeIf { it > 0 } ?: 22050
             tts = created; loadedId = id
             warmup(created)
-            Log.i(TAG, "Loaded+warm SR=$nativeSampleRate threads=4")
             true
-        } catch (e: Throwable) {
-            Log.e(TAG, "Load gagal", e); unload(); false
-        }
+        } catch (e: Throwable) { Log.e(TAG, "Load gagal", e); unload(); false }
     }
 
     private fun warmup(engine: OfflineTts) {
         if (warmedUp) return
-        try {
-            engine.generateWithConfigAndCallback("tes.", GenerationConfig(sid = 0, speed = 1f, silenceScale = 0.05f)) { 1 }
-            warmedUp = true
-        } catch (_: Throwable) { warmedUp = true }
+        try { engine.generateWithConfigAndCallback("tes.", GenerationConfig(sid = 0, speed = 1f, silenceScale = 0.1f)) { 1 }; warmedUp = true }
+        catch (_: Throwable) { warmedUp = true }
+    }
+
+    private fun expandAcronyms(text: String): String {
+        val acronyms = mapOf(
+            "TTS" to "T T S", "CSR" to "C S R", "PLA" to "P L A",
+            "AI" to "A I", "UI" to "U I", "APK" to "A P K",
+            "URL" to "U R L", "SMS" to "S M S", "GPS" to "G P S",
+            "WiFi" to "Wi Fi", "USB" to "U S B", "RAM" to "R A M",
+            "ROM" to "R O M", "CPU" to "C P U", "GPU" to "G P U",
+            "HP" to "H P", "WA" to "W A", "IG" to "I G",
+            "FB" to "F B", "YT" to "Y T", "TV" to "T V",
+            "ID" to "I D", "OK" to "O K"
+        )
+        var result = text
+        for ((acr, exp) in acronyms) result = result.replace(Regex("\\b$acr\\b", RegexOption.IGNORE_CASE), exp)
+        return result
+    }
+
+    /**
+     * KUNCI LATENCY RENDAH:
+     * Sherpa-ONNX hanya stream audio per-batch jika jumlah kalimat > maxNumSentences.
+     * Dengan maxNumSentences=1, kita pastikan teks punya 2+ kalimat agar
+     * batch pertama langsung dikirim ke speaker sementara sisanya masih diproses.
+     * Untuk teks pendek screen reader, pecah per kata/frasa + tambah titik.
+     */
+    private fun prepareForStreaming(text: String): String {
+        val trimmed = text.trim()
+        if (trimmed.isEmpty()) return trimmed
+
+        // Jika sudah punya 2+ kalimat alami, biarkan apa adanya
+        val naturalSentences = trimmed.split(Regex("[.!?]+")).filter { it.isNotBlank() }
+        if (naturalSentences.size >= 2) return trimmed
+
+        // Teks pendek (screen reader): pecah jadi frasa 2-3 kata + titik
+        // Ini memaksa multi-batch sehingga audio pertama keluar lebih cepat
+        val words = trimmed.split(Regex("\\s+")).filter { it.isNotBlank() }
+        if (words.size <= 2) {
+            // Sangat pendek: tambahkan kalimat dummy kecil di akhir
+            // agar x_size=2 > maxNumSentences=1 → multi-batch aktif
+            return "$trimmed. ."
+        }
+
+        // Pecah per grup 2 kata, masing-masing jadi "kalimat"
+        val chunks = mutableListOf<String>()
+        var i = 0
+        while (i < words.size) {
+            val end = minOf(i + 2, words.size)
+            val chunk = words.subList(i, end).joinToString(" ")
+            chunks.add(chunk)
+            i = end
+        }
+        return chunks.joinToString(". ") + "."
     }
 
     @Synchronized
     fun synthesize(
         id: String, text: String, speechRate: Float, pitch: Float,
-        volumePercent: Int = 100, emit: (ByteArray) -> Boolean
+        volumePercent: Int = 150, emit: (ByteArray) -> Boolean
     ): Boolean {
         if (!load(id)) return false
-        val cleanText = text.trim()
-        if (cleanText.isBlank()) return true
+        val expanded = expandAcronyms(text.trim())
+        if (expanded.isBlank()) return true
         val engine = tts ?: return false
 
         return try {
-            val safeSpeed = speechRate.coerceIn(0.5f, 2.0f)
+            val safeSpeed = speechRate.coerceIn(0.5f, 3.0f)
             val safePitch = pitch.coerceIn(0.5f, 2.0f)
-            val gain = volumePercent.coerceIn(0, 200) / 100f
+            val gain = volumePercent.coerceIn(0, 400) / 100f
             var sentAny = false; var failed = false; var total = 0; var sr = nativeSampleRate
 
-            val pieces = if (cleanText.length <= 200) listOf(cleanText) else splitForLowRam(cleanText)
+            // Siapkan teks untuk streaming latency rendah
+            val prepared = prepareForStreaming(expanded)
 
-            for (piece in pieces) {
-                if (piece.isBlank() || failed) continue
-                val gc = GenerationConfig(sid = 0, speed = safeSpeed, silenceScale = 0.05f)
-                val audio: GeneratedAudio = engine.generateWithConfigAndCallback(piece, gc) { samples ->
-                    if (samples.isEmpty()) 1
-                    else {
-                        total += samples.size
-                        val processed = if (abs(safePitch - 1f) < 0.01f) samples else resamplePitch(samples, safePitch)
-                        val ok = emitWithGain(processed, gain, emit)
-                        if (ok) { sentAny = true; 1 } else { failed = true; 0 }
-                    }
+            val gc = GenerationConfig(sid = 0, speed = safeSpeed, silenceScale = 0.1f)
+            val audio: GeneratedAudio = engine.generateWithConfigAndCallback(prepared, gc) { samples ->
+                if (samples.isEmpty()) 1
+                else {
+                    total += samples.size
+                    val processed = if (abs(safePitch - 1f) < 0.01f) samples else resamplePitch(samples, safePitch)
+                    val ok = emitWithSoftGain(processed, gain, emit)
+                    if (ok) { sentAny = true; 1 } else { failed = true; 0 }
                 }
-                if (audio.sampleRate > 0) { sr = audio.sampleRate; nativeSampleRate = sr }
-                if (failed) break
             }
 
-            if (sentAny && !failed) { runCatching { VoiceManager(context).markTested(sr, total) }; true }
-            else false
+            if (audio.sampleRate > 0) { sr = audio.sampleRate; nativeSampleRate = sr }
+
+            // Trailing silence 80ms agar kata terakhir tidak terpotong
+            if (sentAny && !failed) {
+                val padSamples = (sr * 0.08).toInt()
+                emit(ByteArray(padSamples * 2))
+                runCatching { VoiceManager(context).markTested(sr, total + padSamples) }
+                true
+            } else false
         } catch (e: Throwable) { Log.e(TAG, "Synth gagal", e); false }
     }
 
     fun sampleRate(): Int = nativeSampleRate
 
-    private fun emitWithGain(samples: FloatArray, gain: Float, emit: (ByteArray) -> Boolean): Boolean {
+    private fun emitWithSoftGain(samples: FloatArray, gain: Float, emit: (ByteArray) -> Boolean): Boolean {
         if (samples.isEmpty()) return true
         val chunk = 4096; var off = 0
         while (off < samples.size) {
@@ -118,7 +169,8 @@ class TtsEngine(private val context: Context) {
             val buf = ByteBuffer.wrap(pcm).order(ByteOrder.LITTLE_ENDIAN)
             for (i in 0 until n) {
                 val amplified = samples[off + i] * gain
-                val v = (amplified.coerceIn(-1f, 1f) * 32767f).roundToInt().coerceIn(-32768, 32767)
+                val softened = if (gain > 1f) tanh(amplified.toDouble()).toFloat() else amplified
+                val v = (softened.coerceIn(-1f, 1f) * 32767f).roundToInt().coerceIn(-32768, 32767)
                 buf.putShort(v.toShort())
             }
             if (!emit(pcm)) return false
@@ -131,19 +183,6 @@ class TtsEngine(private val context: Context) {
         listOf(File(dir, "${VoiceCatalog.MODEL_FILE}.json"), File(dir, "id_ID-news_tts-medium.onnx.json"), File(dir, "config.json"))
             .firstOrNull { it.isFile }?.let { return it }
         return dir.listFiles()?.firstOrNull { it.isFile && it.name.endsWith(".onnx.json") }
-    }
-
-    private fun splitForLowRam(text: String): List<String> {
-        val sents = text.replace("\n", " ").split(Regex("(?<=[.!?])\\s+")).map { it.trim() }.filter { it.isNotEmpty() }
-        val r = mutableListOf<String>()
-        for (s in sents.ifEmpty { listOf(text) }) { if (s.length <= 150) r.add(s) else r.addAll(splitLong(s, 150)) }
-        return r
-    }
-
-    private fun splitLong(t: String, max: Int): List<String> {
-        val w = t.split(Regex("\\s+")).filter { it.isNotBlank() }; val r = mutableListOf<String>(); val sb = StringBuilder()
-        for (x in w) { if (sb.isNotEmpty() && sb.length + 1 + x.length > max) { r.add(sb.toString()); sb.clear() }; if (sb.isNotEmpty()) sb.append(' '); sb.append(x); if (sb.length >= max) { r.add(sb.toString()); sb.clear() } }
-        if (sb.isNotEmpty()) r.add(sb.toString()); return r
     }
 
     private fun resamplePitch(inp: FloatArray, p: Float): FloatArray {
