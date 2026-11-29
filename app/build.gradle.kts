@@ -11,8 +11,8 @@ android {
         applicationId = "com.pla.tts"
         minSdk = 24
         targetSdk = 34
-        versionCode = 34
-        versionName = "3.0.4-fix-audio"
+        versionCode = 35
+        versionName = "3.0.5-int8-lowram"
     }
 
     buildTypes {
