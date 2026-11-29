@@ -11,8 +11,12 @@ android {
         applicationId = "com.pla.tts"
         minSdk = 24
         targetSdk = 34
-        versionCode = 35
-        versionName = "3.0.5-int8-lowram"
+        versionCode = 36
+        versionName = "3.1.0"
+
+        ndk {
+            abiFilters += listOf("arm64-v8a")
+        }
     }
 
     buildTypes {
@@ -43,7 +47,7 @@ android {
 
 dependencies {
     implementation(
-        files("libs/sherpa-onnx-1.13.8.aar")
+        files("libs/sherpa-onnx-static-1.13.8.aar")
     )
 
     implementation(
