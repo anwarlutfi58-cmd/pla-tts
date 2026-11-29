@@ -59,14 +59,16 @@ class VoiceManager(private val context: Context) {
     }
 
     fun markTested(sampleRate: Int, sampleCount: Int) {
-        markerFile.writeText(
-            JSONObject()
-                .put("voice", VoiceCatalog.INDONESIA_ID)
-                .put("tested", true)
-                .put("sampleRate", sampleRate)
-                .put("sampleCount", sampleCount)
-                .toString()
-        )
+        runCatching {
+            markerFile.writeText(
+                JSONObject()
+                    .put("voice", VoiceCatalog.INDONESIA_ID)
+                    .put("tested", true)
+                    .put("sampleRate", sampleRate)
+                    .put("sampleCount", sampleCount)
+                    .toString()
+            )
+        }
     }
 
     fun deleteVoice() {
